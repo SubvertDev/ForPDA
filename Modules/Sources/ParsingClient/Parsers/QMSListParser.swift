@@ -10,68 +10,87 @@ import Models
 
 public struct QMSUserParser {
     public static func parse(from string: String) throws -> QMSUser {
-        if let data = string.data(using: .utf8) {
-            do {
-                guard let array = try JSONSerialization.jsonObject(with: data, options: []) as? [Any] else { throw ParsingError.failedToCastDataToAny }
-                let user = (array[2] as! [[Any]])[0]
-                return QMSUser(
-                    userId: user[0] as! Int,
-                    name: user[1] as! String,
-                    flag: user[2] as! Int,
-                    avatarUrl: URL(string: user[3] as! String),
-                    lastSeenOnline: Date(timeIntervalSince1970: user[4] as! TimeInterval),
-                    lastMessageDate: Date(timeIntervalSince1970: user[5] as! TimeInterval),
-                    unreadCount: user[6] as! Int,
-                    chats: QMSListParser.parseChats(user[7] as! [[Any]])
-                )
-            } catch {
-                throw ParsingError.failedToSerializeData(error)
-            }
-        } else {
-            throw ParsingError.failedToCreateDataFromString
+        let users = try QMSListParser.parseUserRows(from: string)
+        guard let user = users.first else {
+            throw ParsingError.failedToCastFields
         }
+        return try QMSListParser.parseUser(user, decodeName: false)
     }
 }
 
 public struct QMSListParser {
     public static func parse(from string: String) throws -> QMSList {
-        if let data = string.data(using: .utf8) {
-            do {
-                guard let array = try JSONSerialization.jsonObject(with: data, options: []) as? [Any] else { throw ParsingError.failedToCastDataToAny }
-                return QMSList(users: parseUsers(array[2] as! [[Any]]))
-            } catch {
-                throw ParsingError.failedToSerializeData(error)
-            }
-        } else {
+        let rows = try parseUserRows(from: string)
+        let users = try rows.map { try parseUser($0, decodeName: true) }
+        return QMSList(users: users)
+    }
+
+    fileprivate static func parseUserRows(from string: String) throws -> [[Any]] {
+        guard let data = string.data(using: .utf8) else {
             throw ParsingError.failedToCreateDataFromString
         }
-    }
-    
-    private static func parseUsers(_ array: [[Any]]) -> [QMSUser] {
-        return array.map { user in
-            return QMSUser(
-                userId: user[0] as! Int,
-                name: (user[1] as! String).convertCodes(),
-                flag: user[2] as! Int,
-                avatarUrl: URL(string: user[3] as! String),
-                lastSeenOnline: Date(timeIntervalSince1970: user[4] as! TimeInterval),
-                lastMessageDate: Date(timeIntervalSince1970: user[5] as! TimeInterval),
-                unreadCount: user[6] as! Int,
-                chats: parseChats(user[7] as! [[Any]])
-            )
+
+        let json: Any
+        do {
+            json = try JSONSerialization.jsonObject(with: data)
+        } catch {
+            throw ParsingError.failedToSerializeData(error)
         }
+
+        guard let array = json as? [Any] else {
+            throw ParsingError.failedToCastDataToAny
+        }
+        guard let users = array[safe: 2] as? [[Any]] else {
+            throw ParsingError.failedToCastFields
+        }
+        return users
     }
-    
-    public static func parseChats(_ array: [[Any]]) -> [QMSChatInfo] {
-        return array.map { chat in
+
+    fileprivate static func parseUser(_ user: [Any], decodeName: Bool) throws -> QMSUser {
+        guard let userId = user[safe: 0] as? Int,
+              let name = user[safe: 1] as? String,
+              let flag = user[safe: 2] as? Int,
+              let avatar = user[safe: 3],
+              avatar is String || avatar is NSNull,
+              let lastSeenOnline = user[safe: 4] as? TimeInterval,
+              let lastMessageDate = user[safe: 5] as? TimeInterval,
+              let unreadCount = user[safe: 6] as? Int,
+              let chats = user[safe: 7] as? [[Any]] else {
+            throw ParsingError.failedToCastFields
+        }
+
+        return QMSUser(
+            userId: userId,
+            name: decodeName ? name.convertCodes() : name,
+            flag: flag,
+            avatarUrl: (avatar as? String).flatMap { URL(string: $0) },
+            lastSeenOnline: Date(timeIntervalSince1970: lastSeenOnline),
+            lastMessageDate: Date(timeIntervalSince1970: lastMessageDate),
+            unreadCount: unreadCount,
+            chats: try parseChats(chats)
+        )
+    }
+
+    public static func parseChats(_ array: [[Any]]) throws -> [QMSChatInfo] {
+        return try array.map { chat in
+            guard let id = chat[safe: 0] as? Int,
+                  let creationDate = chat[safe: 1] as? TimeInterval,
+                  let lastMessageDate = chat[safe: 2] as? TimeInterval,
+                  let name = chat[safe: 3] as? String,
+                  let totalCount = chat[safe: 4] as? Int,
+                  let unreadCount = chat[safe: 5] as? Int,
+                  let lastMessageId = chat[safe: 6] as? Int else {
+                throw ParsingError.failedToCastFields
+            }
+
             return QMSChatInfo(
-                id: chat[0] as! Int,
-                creationDate: Date(timeIntervalSince1970: chat[1] as! TimeInterval),
-                lastMessageDate: Date(timeIntervalSince1970: chat[2] as! TimeInterval),
-                name: chat[3] as! String,
-                totalCount: chat[4] as! Int,
-                unreadCount: chat[5] as! Int,
-                lastMessageId: chat[6] as! Int
+                id: id,
+                creationDate: Date(timeIntervalSince1970: creationDate),
+                lastMessageDate: Date(timeIntervalSince1970: lastMessageDate),
+                name: name,
+                totalCount: totalCount,
+                unreadCount: unreadCount,
+                lastMessageId: lastMessageId
             )
         }
     }
