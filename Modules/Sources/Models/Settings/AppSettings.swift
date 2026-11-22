@@ -159,7 +159,7 @@ public extension AppSettings {
         backgroundTheme: .blue,
         appTintColor: .primary,
         notifications2: .default,
-        notificationsDeliveryMethod: .push,
+        notificationsDeliveryMethod: .installationDefault, // mostly `.push`
         backupServer: false,
         tickets: .default,
         favorites: .default,
