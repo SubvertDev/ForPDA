@@ -6,6 +6,7 @@
 import ComposableArchitecture
 import Foundation
 import Models
+import PersistenceKeys
 
 struct NotificationBadgeState: Codable, Equatable, Sendable {
 
@@ -193,9 +194,7 @@ struct NotificationBadgeState: Codable, Equatable, Sendable {
 
 extension SharedKey where Self == FileStorageKey<NotificationBadgeState>.Default {
     static var notificationBadgeState: Self {
-        let containerURL = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.subvert.forpda")!
-        let url = containerURL.appending(component: "NotificationBadgeState.json")
+        let url = NotificationCacheStorage.directory.appending(component: "NotificationBadgeState.json")
         return Self[.fileStorage(url), default: .default]
     }
 }

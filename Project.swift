@@ -820,6 +820,7 @@ let project = Project(
                     .Internal.LoggerClient,
                     .Internal.Models,
                     .Internal.ParsingClient,
+                    .Internal.PersistenceKeys,
                     .SPM.TCA
                 ]
             ),
@@ -896,6 +897,7 @@ let project = Project(
                 name: "PersistenceKeys",
                 hasResources: false,
                 dependencies: [
+                    .Internal.LoggerClient,
                     .Internal.Models,
                     .SPM.TCA
                 ]

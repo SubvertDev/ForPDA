@@ -7,6 +7,7 @@
 
 import Foundation
 import ComposableArchitecture
+import LoggerClient
 import Models
 
 // MARK: - User Session
@@ -28,11 +29,24 @@ extension SharedReaderKey where Self == FileStorageKey<AppSettings>.Default {
 
 // MARK: - Notification Cache
 
+public enum NotificationCacheStorage {
+    public static let directory: URL = {
+        if let container = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: "group.com.subvert.forpda"
+        ) {
+            return container
+        }
+
+        @Dependency(\.logger[.notifications]) var logger
+        logger.warning("App Group unavailable. Using the local notification cache.")
+
+        return .documentsDirectory
+    }()
+}
+
 extension SharedKey where Self == FileStorageKey<NotificationsCache>.Default {
     public static var notificationsCache: Self {
-        let containerURL = FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: "group.com.subvert.forpda")!
-        let url = containerURL.appending(component: "NotificationsCache.json")
+        let url = NotificationCacheStorage.directory.appending(component: "NotificationsCache.json")
         return Self[.fileStorage(url), default: NotificationsCache.default]
     }
 }
