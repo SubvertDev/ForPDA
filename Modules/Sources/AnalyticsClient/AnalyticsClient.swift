@@ -11,7 +11,7 @@ import PersistenceKeys
 import LoggerClient
 import Models
 import PostHog
-import Sentry
+import SentrySwift
 import OSLog
 import UserNotifications
 

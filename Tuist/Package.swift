@@ -85,7 +85,7 @@ let package = Package(
 
         // Other
         .package(url: "https://github.com/CSolanaM/SkeletonUI", exact: "2.0.2"),
-        .package(url: "https://github.com/getsentry/sentry-cocoa", exact: "9.30.2"),
+        .package(url: "https://github.com/getsentry/sentry-cocoa", exact: "9.35.0"),
         .package(url: "https://github.com/gohanlon/swift-memberwise-init-macro", exact: "0.6.0"),
         .package(url: "https://github.com/hyperoslo/Cache", exact: "7.4.0"),
         .package(url: "https://github.com/kean/Nuke", exact: "13.2.0"),

@@ -6,7 +6,7 @@
 //
 
 import SwiftUI
-import Sentry
+import SentrySwift
 
 // MARK: - View
 
