@@ -447,7 +447,8 @@ public struct BBBuilder {
             }
             
         case .attachment(let attachmentId):
-            let split = attachmentId.string.dropFirst().dropLast().split(separator: ":")
+            let split = attachmentId.string.dropFirst().dropLast()
+                .split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             let id = Int(split.first!)!
             let name = String(split.last!)
             

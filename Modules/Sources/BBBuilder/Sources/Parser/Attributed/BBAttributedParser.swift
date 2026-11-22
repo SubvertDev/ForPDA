@@ -16,7 +16,8 @@ public struct BBAttributedParser {
     }
     
     private var attributedTokenizer: BBAttributedTokenizer
-    private var attachments: [Attachment]
+    private let attachments: [Attachment]
+    private var usedAttachmentIDs: Set<Int> = []
     private var openingTags: [(tag: BBTag, attribute: NSAttributedString?)] = []
     
     private init(text: AttributedString, attachments: [Attachment]) {
@@ -37,11 +38,11 @@ public struct BBAttributedParser {
             switch token {
             case let .openingTag(tag, attribute):
                 if tag == .attachment {
-                    // Атачмент не имеет закрывающего тега, так что сразу добавляем напрямую
-                    let attribute = attribute!
-                    elements.append(.attachment(attribute))
-                    let id = Int(attribute.string.prefix(upTo: attribute.string.firstIndex(of: ":")!).dropFirst())!
-                    attachments.removeAll(where: { $0.id == id })
+                    if let attribute, let attachment = resolveAttachment(attribute.string) {
+                        elements.append(.attachment(attachment))
+                    } else {
+                        elements.append(.text(token.description))
+                    }
                     continue
                 }
                 if tag == .smile {
@@ -81,7 +82,7 @@ public struct BBAttributedParser {
         
         // Adding attachments spoiler for all attachments that weren't used in post
         let imageNodes = attachments
-            .filter { $0.type == .image }
+            .filter { $0.type == .image && !usedAttachmentIDs.contains($0.id) }
             .map { BBContainerNode.attachment(NSAttributedString(string: "\"\($0.id):\($0.name)\"")) }
         if !imageNodes.isEmpty {
             elements.append(.spoiler(NSAttributedString(string: "Прикрепленные изображения", attributes: attributes), imageNodes))
@@ -91,7 +92,7 @@ public struct BBAttributedParser {
         
         // Adding files block for all attachments that weren't used in post
         let fileNodes = attachments
-            .filter { $0.type == .file }
+            .filter { $0.type == .file && !usedAttachmentIDs.contains($0.id) }
             .map { BBContainerNode.attachment(NSAttributedString(string: "\"\($0.id):\($0.name)\""))}
         if !fileNodes.isEmpty {
             elements.append(.text(NSAttributedString(string: "\n\nПрикрепленные файлы\n", attributes: attributes)))
@@ -102,6 +103,23 @@ public struct BBAttributedParser {
         }
         
         return elements
+    }
+
+    private mutating func resolveAttachment(_ attribute: String) -> NSAttributedString? {
+        let payload = attribute.first == "\"" && attribute.last == "\""
+            ? attribute.dropFirst().dropLast()
+            : attribute[...]
+        let parts = payload.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let rawID = parts.first,
+              let id = Int(rawID),
+              let attachment = attachments.first(where: { $0.id == id }) else {
+            return nil
+        }
+
+        usedAttachmentIDs.insert(id)
+        let filename = parts.count == 2 && !parts[1].isEmpty ? String(parts[1]) : attachment.name
+        // BBBuilder and TopicBuilder consume attachment attributes in the quoted ID:filename format
+        return NSAttributedString(string: "\"\(id):\(filename)\"")
     }
     
     private mutating func close(_ tag: BBTag, attribute: NSAttributedString?, elements: [BBContainerNode]) -> BBContainerNode? {

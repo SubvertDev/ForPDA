@@ -10,8 +10,42 @@ import UIKit
 import Models
 import SharedUI
 import BBBuilder
+import CustomDump
 
 struct BBBuilderTests {
+
+    @Test func idOnlyFileAttachmentUsesMetadataFilename() throws {
+        let nodes = BBBuilder.build(
+            text: "[attachment=\"123\"]",
+            attachments: [.file(id: 123, name: "example.zip")]
+        )
+        guard case let .text(text) = try #require(nodes.first) else {
+            Issue.record("Expected a file attachment rendered as text")
+            return
+        }
+
+        expectNoDifference(nodes.count, 1)
+        expectNoDifference(text.string, "\u{FFFC}example.zip (0 Б)")
+        try #require(text.length > 0)
+        let downloadURL = text.attribute(.link, at: 0, effectiveRange: nil) as? URL
+        expectNoDifference(downloadURL?.absoluteString, "https://4pda.to/forum/dl/post/123/example.zip")
+    }
+
+    @Test func idOnlyImageAttachmentRendersOutsideTheAttachmentsSpoiler() {
+        let nodes = BBBuilder.build(
+            text: "[attachment=\"456\"]",
+            attachments: [.image(id: 456)]
+        )
+
+        expectNoDifference(nodes, [.attachment(NSAttributedString(string: "\"456:name.jpg\""))])
+    }
+
+    @Test(arguments: ["[attachment=\"789\"]", "[attachment=\"invalid:file.zip\"]", "[attachment]"])
+    func unresolvedOrMalformedAttachmentRemainsText(tag: String) {
+        let nodes = BBBuilder.build(text: tag)
+
+        expectNoDifference(nodes, [.text(tag.withAttributes(BBRenderer.defaultAttributes))])
+    }
     
     // MARK: - Texts
 
