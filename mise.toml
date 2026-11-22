@@ -1,6 +1,6 @@
 [tools]
-ruby = "4.0.7"
-tuist = "4.212.0"
+ruby = "4.0.10"
+tuist = "4.218.2"
 swiftlint = "0.65.1"
 [settings]
 ruby.compile = false
