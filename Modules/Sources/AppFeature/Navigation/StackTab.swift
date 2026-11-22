@@ -449,6 +449,11 @@ public struct StackTab: Reducer, Sendable {
             
         case let .settings(.delegate(.openDeeplink(url))):
             return handleInnerDeeplink(url: url, state: &state)
+
+        #if DEBUG
+        case let .developer(.delegate(.openMockPostURL(url))):
+            return handleInnerDeeplink(url: url, state: &state)
+        #endif
             
         default:
             break
@@ -529,8 +534,8 @@ public struct StackTab: Reducer, Sendable {
             let deeplink = try DeeplinkHandler().handleInnerToInnerURL(url)
             return navigate(to: deeplink, sourceURL: url, state: &state)
         } catch {
-            if case .externalURL = error {
-                // Skipping externalURL case since it's not error per-se
+            if case let .externalURL(externalURL) = error {
+                return .run { _ in await open(url: externalURL) }
             } else if case let .fileDownload(url: url) = error {
                 return .run { [url] _ in
                     let resultUrl = await DeeplinkHandler().handleInnerToOuterURL(url)

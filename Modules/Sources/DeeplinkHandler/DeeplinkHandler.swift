@@ -134,6 +134,11 @@ public struct DeeplinkHandler {
         
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { throw .noUrlComponents(in: url) }
         
+        if ["/stat/go", "/pages/go/"].contains(components.path),
+           components.queryItems?.contains(where: { $0.name == "u" && $0.value != nil }) == true {
+            throw .externalURL(url)
+        }
+        
         // devdb
         
         if url.pathComponents.contains("devdb") {
@@ -191,8 +196,10 @@ public struct DeeplinkHandler {
             if let viewType = queryItems.first(where: { $0.name == "view" })?.value {
                 switch viewType {
                 case "findpost":
-                    if let postItem = queryItems.first(where: { $0.name == "p" }), let value = postItem.value, let postId = Int(value) {
-                        // https://4pda.to/forum/index.php?showtopic=123456&view=findpost&p=123456789
+                    // https://4pda.to/forum/index.php?showtopic=123456&view=findpost&p=123456789
+                    if let value = queryItems.first(where: { $0.name == "p" })?.value,
+                       // Some post links include random garbage after the decimal ID, so we need to clean it
+                       let postId = Int(value) ?? value.prefixMatch(of: #/[0-9]+/#).flatMap({ Int($0.output) }) {
                         return .topic(id: topicId, goTo: .post(id: postId), filter: postsFilter)
                     } else {
                         analytics.capture(DeeplinkError.noType(of: "p", for: url.absoluteString))
@@ -224,6 +231,9 @@ public struct DeeplinkHandler {
         
         if let announcementItem = queryItems.first(where: { $0.name == "act" }), let actType = announcementItem.value {
             switch actType.lowercased() {
+            case "stats":
+                throw .externalURL(url)
+
             case "announce":
                 // https://4pda.to/forum/index.php?act=announce&f=140&st=238
                  if let announceItem = queryItems.first(where: { $0.name == "st" }), let value = announceItem.value, let announceId = Int(value) {
