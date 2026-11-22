@@ -45,8 +45,8 @@ public struct HistoryScreen: View {
                 backgroundColors.primary
                     .ignoresSafeArea()
                 
-                List {
-                    if !store.history.isEmpty, !store.isLoading {
+                if !store.isLoading, !store.history.isEmpty {
+                    List {
                         Navigation()
                         
                         ForEach(store.history, id: \.self) { history in
@@ -55,16 +55,19 @@ public struct HistoryScreen: View {
                         
                         Navigation()
                     }
-                }
-                .scrollContentBackground(.hidden)
-                ._inScrollContentDetector(isEnabled: shouldShowFloatingNavigation, state: $navigationMinimized)
-                .overlay(alignment: .center) {
-                    if !store.isLoading, store.history.isEmpty {
-                        EmptyHistory()
+                    .scrollContentBackground(.hidden)
+                    .scrollDismissesKeyboard(.immediately)
+                    ._inScrollContentDetector(isEnabled: shouldShowFloatingNavigation, state: $navigationMinimized)
+                    .refreshable {
+                        await send(.onRefresh).finish()
                     }
+                } else {
+                    PDALoader()
+                        .frame(width: 24, height: 24)
                 }
             }
-            .animation(.default, value: store.history)
+            .animation(.default, value: store.isRefreshing)
+            .animation(.default, value: store.history.count) // .count fix List position after click on topic
             .navigationTitle(Text("History", bundle: .module))
             ._toolbarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
@@ -77,14 +80,8 @@ public struct HistoryScreen: View {
                     .padding(.bottom, 8)
                 }
             }
-            .overlay {
-                if store.isLoading {
-                    PDALoader()
-                        .frame(width: 24, height: 24)
-                }
-            }
-            .onAppear {
-                send(.onAppear)
+            .onFirstAppear {
+                send(.onFirstAppear)
             }
         }
     }
