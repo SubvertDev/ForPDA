@@ -545,21 +545,12 @@ public struct AppFeature: Reducer, Sendable {
     
     @available(iOS, deprecated: 26, message: "System tabbar handles scrolls/pops by itself")
     private func handleSameTabSelection(_ state: inout State) -> Effect<Action> {
-        if state.selectedTab == .articles, state.articlesTab.path.isEmpty {
-            // Scroll to top of articles
-            return .send(.articlesTab(.root(.articles(.articlesList(.scrollToTop)))))
-        }
-        
         switch state.selectedTab {
         case .articles:
-            //
-            if state.articlesTab.path.isEmpty {
-                return .send(.articlesTab(.root(.articles(.articlesList(.scrollToTop)))))
-            } else {
-                // TODO: enum
-                let error = NSError(domain: "Impossible articles tab action", code: 0)
-                analyticsClient.capture(error)
+            if let firstID = state.articlesTab.path.ids.first {
+                return .send(.articlesTab(.path(.popFrom(id: firstID))))
             }
+            return .send(.articlesTab(.root(.articles(.articlesList(.scrollToTop)))))
             
         case .favorites:
             state.favoritesTab.path.removeAll()
