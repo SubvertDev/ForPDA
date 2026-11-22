@@ -38,6 +38,7 @@ public struct QMSListFeature: Reducer, Sendable {
         public var qms: QMSList?
         var goTo: Int?
         var expandedGroups: [Bool] = []
+        var pendingUserLoads: [Int: Int] = [:]
         
         public init(
             viewState: ViewState = .loading,
@@ -92,7 +93,7 @@ public struct QMSListFeature: Reducer, Sendable {
             case loadQMSAfterChatCreated(userId: Int)
             case qmsLoaded(Result<QMSList, any Error>)
             case loadUser(_ id: Int)
-            case userLoaded(Result<QMSUser, any Error>)
+            case userLoaded(userId: Int, Result<QMSUser, any Error>)
         }
         
         case delegate(Delegate)
@@ -248,8 +249,7 @@ public struct QMSListFeature: Reducer, Sendable {
                     await send(.internal(.qmsLoaded(qmsResult)))
 
                     guard case .success = qmsResult else { return }
-                    let userResult = await Result { try await qmsClient.loadUser(id: userId) }
-                    await send(.internal(.userLoaded(userResult)))
+                    await send(.internal(.loadUser(userId)))
                 }
                 
             case let .internal(.qmsLoaded(result)):
@@ -287,12 +287,19 @@ public struct QMSListFeature: Reducer, Sendable {
                 return .none
                 
             case let .internal(.loadUser(userId)):
+                state.pendingUserLoads[userId, default: 0] += 1
                 return .run { send in
                     let result = await Result { try await qmsClient.loadUser(id: userId) }
-                    await send(.internal(.userLoaded(result)))
+                    await send(.internal(.userLoaded(userId: userId, result)))
                 }
                 
-            case let .internal(.userLoaded(result)):
+            case let .internal(.userLoaded(userId, result)):
+                if let pendingLoads = state.pendingUserLoads[userId], pendingLoads > 1 {
+                    state.pendingUserLoads[userId] = pendingLoads - 1
+                } else {
+                    state.pendingUserLoads.removeValue(forKey: userId)
+                }
+
                 switch result {
                 case let .success(user):
                     if var qms = state.qms,

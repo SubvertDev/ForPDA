@@ -270,7 +270,14 @@ public struct QMSListScreen: View {
     
     @ViewBuilder
     private func ExpandedUserContent(_ user: QMSUser) -> some View {
-        ChatList(user)
+        if user.chats.isEmpty, store.pendingUserLoads[user.id] != nil {
+            ProgressView()
+                .frame(maxWidth: .infinity)
+                .listRowBackground(backgroundColors.tertiary)
+        } else {
+            ChatList(user)
+        }
+
         if user.id != 0 { // 0 is service account
             CreateChatRow(user)
         }
