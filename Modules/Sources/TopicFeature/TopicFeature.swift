@@ -756,7 +756,8 @@ public struct TopicFeature: Reducer, Sendable {
                     isFirstPage = state.pageNavigation.isFirstPage,
                     topicPerPage = state.appSettings.topicPerPage,
                     shouldShowTopicHatButton = state.shouldShowTopicHatButton,
-                    isLastPage = state.pageNavigation.isLastPage
+                    isLastPage = state.pageNavigation.isLastPage,
+                    isUserAuthorized = state.isUserAuthorized
                 ] send in
                         var topicTypes: [[UITopicType]] = []
                         
@@ -781,7 +782,7 @@ public struct TopicFeature: Reducer, Sendable {
                         }
                         await send(.internal(.loadTypes(topicTypes)))
 
-                        if isLastPage {
+                        if isLastPage && isUserAuthorized {
                             notificationCenter.post(name: .favoritesUpdated, object: nil)
                             
                             // Syncing notifications and badges when reading last page
