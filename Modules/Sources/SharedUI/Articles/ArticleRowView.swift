@@ -22,6 +22,9 @@ public struct ArticleRowView: View {
     @Namespace private var namespace
     @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
+    @Environment(\.displayScale) private var displayScale
+
+    private static let compactImageSide: CGFloat = 90
     
     public let state: State
     public let rowType: RowType
@@ -113,7 +116,7 @@ public struct ArticleRowView: View {
             HStack(alignment: .top, spacing: 12) {
                 ArticleImage()
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .frame(width: 90, height: 90)
+                    .frame(width: Self.compactImageSide, height: Self.compactImageSide)
                 
                 VStack(spacing: 0) {
                     Description()
@@ -130,10 +133,21 @@ public struct ArticleRowView: View {
     }
     
     // MARK: - Image
+
+    private var imageRequest: ImageRequest {
+        let url = state.imageUrl
+        var request = ImageRequest(url: url)
+        let fileExtension = url.pathExtension.lowercased()
+        if isShort, fileExtension == "jpg" || fileExtension == "jpeg" {
+            let pixelSide = (Self.compactImageSide * displayScale).rounded(.up)
+            request.thumbnail = .init(size: CGSize(width: pixelSide, height: pixelSide), unit: .pixels)
+        }
+        return request
+    }
     
     @ViewBuilder
     private func ArticleImage() -> some View {
-        LazyImage(url: state.imageUrl) { state in
+        LazyImage(request: imageRequest) { state in
             Group {
                 if let image = state.image {
                     Color.clear
