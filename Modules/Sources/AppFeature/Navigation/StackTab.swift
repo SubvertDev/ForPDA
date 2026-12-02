@@ -450,11 +450,6 @@ public struct StackTab: Reducer, Sendable {
         case let .settings(.delegate(.openDeeplink(url))):
             return handleInnerDeeplink(url: url, state: &state)
 
-        #if DEBUG
-        case let .developer(.delegate(.openMockPostURL(url))):
-            return handleInnerDeeplink(url: url, state: &state)
-        #endif
-            
         default:
             break
         }

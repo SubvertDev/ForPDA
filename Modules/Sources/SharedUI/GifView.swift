@@ -7,18 +7,22 @@
 
 import SwiftUI
 import UIKit
-import SwiftyGif
+import NukeUI
 
 public struct GifView: UIViewRepresentable {
     
-    private let url: URL
+    private let animation: AnimatedImageSource
+    private let poster: UIImage
     
-    public init(url: URL) {
-        self.url = url
+    public init?(container: ImageContainer) {
+        guard let animation = container.animation else { return nil }
+        self.animation = animation
+        self.poster = container.image
     }
 
-    public func makeUIView(context: Context) -> UIImageView {
-        let imageView = UIImageView(gifURL: self.url)
+    public func makeUIView(context: Context) -> AnimatedImageView {
+        let imageView = AnimatedImageView()
+        imageView.playerOptions.loopCount = .infinite
         imageView.contentMode = .scaleAspectFit
         
         imageView.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -29,7 +33,9 @@ public struct GifView: UIViewRepresentable {
         return imageView
     }
 
-    public func updateUIView(_ uiView: UIImageView, context: Context) {
-        uiView.setGifFromURL(self.url)
+    public func updateUIView(_ uiView: AnimatedImageView, context: Context) {
+        guard uiView.animation !== animation else { return }
+        uiView.image = poster
+        uiView.animation = animation
     }
 }

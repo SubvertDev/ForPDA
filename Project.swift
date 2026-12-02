@@ -224,6 +224,7 @@ let project = Project(
                     .Internal.Models,
                     .Internal.PersistenceKeys,
                     .Internal.SharedUI,
+                    .Internal.TopicBuilder,
                     .SPM.TCA
                 ]
             ),
@@ -881,8 +882,7 @@ let project = Project(
                     .SPM.NukeUI,
                     .SPM.RichTextKit,
                     .SPM.SFSafeSymbols,
-                    .SPM.SkeletonUI,
-                    .SPM.SwiftyGif
+                    .SPM.SkeletonUI
                 ]
             ),
         
@@ -911,8 +911,7 @@ let project = Project(
                     .Internal.LoggerClient,
                     .Internal.Models,
                     .Internal.SharedUI,
-                    .SPM.TCA,
-                    .SPM.SwiftyGif
+                    .SPM.TCA
                 ]
             ),
         
@@ -1387,7 +1386,6 @@ extension TargetDependency.SPM {
     static let SFSafeSymbols =  TargetDependency.external(name: "SFSafeSymbols")
     static let SkeletonUI =     TargetDependency.external(name: "SkeletonUI")
     static let SmoothGradient = TargetDependency.external(name: "SmoothGradient")
-    static let SwiftyGif =      TargetDependency.external(name: "SwiftyGif")
     static let TCA =            TargetDependency.external(name: "ComposableArchitecture")
     static let YouTubePlayerKit = TargetDependency.external(name: "YouTubePlayerKit")
     static let ZMarkupParser =  TargetDependency.external(name: "ZMarkupParser")

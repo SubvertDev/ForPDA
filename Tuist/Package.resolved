@@ -1,5 +1,5 @@
 {
-  "originHash" : "2e12e9caed35f1ec088649dbb5318f668ef86c179d5cba459db5abd94255b646",
+  "originHash" : "aad7312c9991e400bbb30d24a50c6d068c56fcc6581a50299923fea4528bcbe2",
   "pins" : [
     {
       "identity" : "activityindicatorview",
@@ -96,8 +96,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/kean/Nuke",
       "state" : {
-        "revision" : "9e37a277bdb527bf3ae71156ded1423f495f5168",
-        "version" : "13.2.3"
+        "revision" : "c240552c973374c25dc32dd4b8a426754449b5d3",
+        "version" : "14.0.0"
       }
     },
     {
@@ -114,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PostHog/posthog-ios",
       "state" : {
-        "revision" : "4a6940a043a452db3ff397874ab654a10e63a7c0",
-        "version" : "4.0.2"
+        "revision" : "25822f8f7c82f49a1a1d0a862812a5191ae7360c",
+        "version" : "4.2.5"
       }
     },
     {
@@ -132,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa",
       "state" : {
-        "revision" : "485e0622e00d60d71eb6b519822188e2eb7c29e3",
-        "version" : "9.35.0"
+        "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
+        "version" : "9.36.0"
       }
     },
     {
@@ -258,8 +258,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/gohanlon/swift-memberwise-init-macro",
       "state" : {
-        "revision" : "d0fb82bb6638051524214fb54524bfcd876735a1",
-        "version" : "0.6.0"
+        "revision" : "523739c8231271f3e4dc4dce4b59225528c46597",
+        "version" : "1.0.0"
       }
     },
     {
@@ -308,15 +308,6 @@
       }
     },
     {
-      "identity" : "swiftygif",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/kirualex/SwiftyGif",
-      "state" : {
-        "revision" : "4430cbc148baa3907651d40562d96325426f409a",
-        "version" : "5.4.5"
-      }
-    },
-    {
       "identity" : "youtubeplayerkit",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SvenTiigi/YouTubePlayerKit",
@@ -330,8 +321,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ZhgChgLi/ZMarkupParser",
       "state" : {
-        "revision" : "904c70f5d5d33080a016cca9258eff778199d57e",
-        "version" : "2.0.2"
+        "revision" : "1a4befe3589b2f293d8a52d127cbcc0cdb989a8a",
+        "version" : "2.0.3"
       }
     },
     {

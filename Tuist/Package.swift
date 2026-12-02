@@ -35,7 +35,6 @@ import PackageDescription
             "RichTextKit": .framework,
             "SkeletonUI": .framework,
             "SFSafeSymbols": .framework,
-            "SwiftyGif": .framework,
             
             "YouTubePlayerKit": .framework
         ],
@@ -85,16 +84,15 @@ let package = Package(
 
         // Other
         .package(url: "https://github.com/CSolanaM/SkeletonUI", exact: "2.0.2"),
-        .package(url: "https://github.com/getsentry/sentry-cocoa", exact: "9.35.0"),
-        .package(url: "https://github.com/gohanlon/swift-memberwise-init-macro", exact: "0.6.0"),
+        .package(url: "https://github.com/getsentry/sentry-cocoa", exact: "9.36.0"),
+        .package(url: "https://github.com/gohanlon/swift-memberwise-init-macro", exact: "1.0.0"),
         .package(url: "https://github.com/hyperoslo/Cache", exact: "7.4.0"),
-        .package(url: "https://github.com/kean/Nuke", exact: "13.2.3"),
-        .package(url: "https://github.com/kirualex/SwiftyGif", exact: "5.4.5"),
-        .package(url: "https://github.com/PostHog/posthog-ios", exact: "4.0.2"),
+        .package(url: "https://github.com/kean/Nuke", exact: "14.0.0"),
+        .package(url: "https://github.com/PostHog/posthog-ios", exact: "4.2.5"),
         .package(url: "https://github.com/raymondjavaxx/SmoothGradient.git", exact: "1.0.1"),
         .package(url: "https://github.com/SFSafeSymbols/SFSafeSymbols", exact: "7.0.0"),
         .package(url: "https://github.com/SvenTiigi/YouTubePlayerKit", exact: "2.0.5"),
-        .package(url: "https://github.com/ZhgChgLi/ZMarkupParser", exact: "2.0.2"),
+        .package(url: "https://github.com/ZhgChgLi/ZMarkupParser", exact: "2.0.3"),
 
         // Forks & stuff
         .package(url: "https://github.com/SubvertDev/AlertToast.git", revision: "d0f7d6b"),

@@ -65,7 +65,13 @@ struct ArticleElementView: View {
             video(element)
                         
         case let .gif(element):
-            GifView(url: element.url) // TODO: Add skeleton?
+            LazyImage(url: element.url) { state in
+                if let container = state.imageContainer, let gif = GifView(container: container) {
+                    gif
+                } else if let image = state.image {
+                    image.resizable().scaledToFit()
+                }
+            }
                         
         case let .button(element):
             button(element)

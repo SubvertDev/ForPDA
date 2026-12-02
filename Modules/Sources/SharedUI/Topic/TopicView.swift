@@ -85,16 +85,15 @@ public struct TopicView: View {
             let height: CGFloat? = if let width = width { (width / ratioWH) } else { nil }
             
             LazyImage(url: metadata.url) { state in
-                if let container = state.imageContainer {
-                    if container.type == .gif {
-                        GifView(url: metadata.url)
-                    } else {
-                        Group {
-                            if let image = state.image { image.resizable().scaledToFit() }
-                        }
-                        .skeleton(with: state.isLoading, shape: .rectangle)
+                Group {
+                    if let container = state.imageContainer, container.type == .gif,
+                       let gif = GifView(container: container) {
+                        gif
+                    } else if let image = state.image {
+                        image.resizable().scaledToFit()
                     }
                 }
+                .skeleton(with: state.isLoading, shape: .rectangle)
             }
             .frame(width: width, height: height)
             .onTapGesture {
