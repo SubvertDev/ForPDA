@@ -155,6 +155,9 @@ public struct PostRowView: View {
     private func PostBody(_ post: UIPost) -> some View {
         VStack(spacing: 8) {
             ForEach(post.content, id: \.self) { type in
+                let quoteHandler: QuoteHandler = { text in
+                    action(.textQuoted(text))
+                }
                 TopicView(
                     type: type.value,
                     attachments: post.post.attachments,
@@ -165,9 +168,7 @@ public struct PostRowView: View {
                     onImageTap: { url in
                         action(.imageTapped(url))
                     },
-                    onQuote: { text in
-                        action(.textQuoted(text))
-                    }
+                    onQuote: state.canPostInTopic ? quoteHandler : nil
                 )
             }
         }
