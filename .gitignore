@@ -48,3 +48,7 @@ xcuserdata/
 .DS_Store
 .AppleDouble
 .LSOverride
+
+### AI ###
+AGENTS.md
+.mobilebuildmcp
