@@ -49,21 +49,8 @@ public struct SearchResultScreen: View {
                 
                 if !store.isLoading {
                     if !store.content.isEmpty {
-                        ScrollView {
-                            LazyVStack(spacing: 0) {
-                                if shouldShowInlineNavigation {
-                                    Navigation()
-                                }
-
-                                ContentSection()
-
-                                if shouldShowInlineNavigation {
-                                    Navigation()
-                                }
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-                        ._inScrollContentDetector(isEnabled: shouldShowFloatingNavigation, state: $navigationMinimized)
+                        Results()
+                            ._inScrollContentDetector(isEnabled: shouldShowFloatingNavigation, state: $navigationMinimized)
                     } else {
                         NothingFound()
                     }
@@ -116,27 +103,52 @@ public struct SearchResultScreen: View {
     
     // MARK: - Search Content Section
     
-    private func ContentSection() -> some View {
-        LazyVStack(spacing: 0) {
-            ForEach(Array(store.content.enumerated()), id: \.offset) { index, type in
-                switch type {
-                case .post(let post):
-                    VStack(spacing: 0) {
-                        PostRow(post)
-                            .padding(.horizontal, 16)
-                            .background(post.colorMask(backgroundColors: backgroundColors))
-
-                        PostSeparator()
-                    }
-                    
-                case .topic(let topic):
-                    TopicRow(index, topic)
-                        .padding(.horizontal, 16)
-                    
-                case .article(let article):
-                    ArticleRow(article)
-                        .padding(.horizontal, 16)
+    @ViewBuilder
+    private func Results() -> some View {
+        if store.content.contains(where: { if case .topic = $0 { true } else { false } }) {
+            List {
+                Navigation()
+                Section {
+                    ResultRows()
                 }
+                .listSectionSeparator(.hidden)
+                Navigation()
+            }
+            .scrollContentBackground(.hidden)
+        } else {
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    Navigation()
+                    ResultRows()
+                    Navigation()
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func ResultRows() -> some View {
+        ForEach(Array(store.content.enumerated()), id: \.offset) { index, type in
+            switch type {
+            case .post(let post):
+                VStack(spacing: 0) {
+                    PostRow(post)
+                        .padding(.horizontal, 16)
+                        .background(post.colorMask(backgroundColors: backgroundColors))
+
+                    PostSeparator()
+                }
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
+
+            case .topic(let topic):
+                TopicRow(index, topic)
+
+            case .article(let article):
+                ArticleRow(article)
+                    .padding(.horizontal, 16)
+                    .listRowSeparator(.hidden)
+                    .listRowInsets(EdgeInsets())
             }
         }
     }
@@ -201,32 +213,30 @@ public struct SearchResultScreen: View {
     
     private func TopicRow(_ index: Int, _ topic: TopicInfo) -> some View {
         WithPerceptionTracking {
-            VStack(spacing: 0) {
-                let radius: CGFloat = isLiquidGlass ? 24 : 10
-                SharedUI.TopicRow(
-                    title: .render(makeAttributed(topic.name.fixBackgroundBBCode(), .body)!),
-                    date: topic.lastPost.date,
-                    username: topic.lastPost.username,
-                    isClosed: topic.isClosed,
-                    isUnread: topic.isUnread,
-                    onAction: { isUnreadTapped in
-                        send(.topicTapped(topic.id, isUnreadTapped))
-                    }
-                )
-                .padding(.leading, 16)
-                .background(
-                    backgroundColors.tertiary
-                        .clipShape(
-                            .rect(
-                                topLeadingRadius: index == 0 ? radius : 0,
-                                bottomLeadingRadius: index == store.content.count - 1 ? radius : 0,
-                                bottomTrailingRadius: index == store.content.count - 1 ? radius : 0,
-                                topTrailingRadius: index == 0 ? radius : 0
-                            )
+            let radius: CGFloat = isLiquidGlass ? 24 : 10
+            let isLastRow = index == store.content.count - 1
+            SharedUI.TopicRow(
+                title: .render(makeAttributed(topic.name.fixBackgroundBBCode(), .body)!),
+                date: topic.lastPost.date,
+                username: topic.lastPost.username,
+                isClosed: topic.isClosed,
+                isUnread: topic.isUnread,
+                onAction: { isUnreadTapped in
+                    send(.topicTapped(topic.id, isUnreadTapped))
+                }
+            )
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(
+                backgroundColors.tertiary
+                    .clipShape(
+                        .rect(
+                            topLeadingRadius: index == 0 ? radius : 0,
+                            bottomLeadingRadius: isLastRow ? radius : 0,
+                            bottomTrailingRadius: isLastRow ? radius : 0,
+                            topTrailingRadius: index == 0 ? radius : 0
                         )
-                )
-            }
-            .background(backgroundColors.primary)
+                    )
+            )
         }
     }
     
@@ -266,10 +276,15 @@ public struct SearchResultScreen: View {
     
     @ViewBuilder
     private func Navigation() -> some View {
-        PageNavigation(store: store.scope(\.pageNavigation, action: \.pageNavigation))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(backgroundColors.primary)
+        if shouldShowInlineNavigation {
+            PageNavigation(store: store.scope(\.pageNavigation, action: \.pageNavigation))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(backgroundColors.primary)
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets())
+        }
     }
     
     // MARK: - Nothing Found
