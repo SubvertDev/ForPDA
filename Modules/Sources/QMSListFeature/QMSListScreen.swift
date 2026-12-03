@@ -194,9 +194,7 @@ public struct QMSListScreen: View {
             HStack(spacing: 12) {
                 LazyImage(url: user.avatarUrl ?? Links.defaultQMSAvatar) { state in
                     Group {
-                        if let image = state.image {
-                            image.resizable().scaledToFill()
-                        } else {
+                        AvatarImage(state) {
                             Image(.avatarDefault).resizable()
                         }
                     }

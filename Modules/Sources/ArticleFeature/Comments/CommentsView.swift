@@ -153,9 +153,7 @@ struct CommentView: View {
             Group {
                 LazyImage(url: store.comment.avatarUrl) { state in
                     Group {
-                        if let image = state.image {
-                            image.resizable().scaledToFill()
-                        } else {
+                        AvatarImage(state) {
                             Image(.avatarDefault).resizable()
                         }
                     }

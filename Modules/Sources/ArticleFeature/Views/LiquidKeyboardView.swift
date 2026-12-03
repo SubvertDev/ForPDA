@@ -9,6 +9,7 @@ import SwiftUI
 import ComposableArchitecture
 import SFSafeSymbols
 import NukeUI
+import SharedUI
 import Models
 
 @available(iOS 26.0, *)
@@ -95,7 +96,7 @@ struct LiquidKeyboardView: View {
             VStack(spacing: 2) {
                 HStack(spacing: 6) {
                     LazyImage(url: store.replyComment?.avatarUrl) { state in
-                        if let image = state.image { image.resizable().scaledToFill() }
+                        AvatarImage(state) { EmptyView() }
                     }
                     .clipShape(Circle())
                     .frame(width: 20, height: 20)

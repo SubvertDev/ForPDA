@@ -118,9 +118,7 @@ public struct MoreScreen: View {
         if store.isLoggedIn, let user = store.user {
             LazyImage(url: user.imageUrl) { state in
                 Group {
-                    if let image = state.image {
-                        image.resizable().scaledToFill()
-                    } else {
+                    AvatarImage(state) {
                         Color(.systemBackground)
                     }
                 }

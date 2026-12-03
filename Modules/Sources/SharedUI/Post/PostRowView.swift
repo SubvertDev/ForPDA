@@ -62,9 +62,7 @@ public struct PostRowView: View {
     private func Header() -> some View {
         HStack(spacing: 8) {
             LazyImage(url: URL(string: state.post.post.author.avatarUrl)) { state in
-                if let image = state.image {
-                    image.resizable().scaledToFill()
-                } else {
+                AvatarImage(state) {
                     Image(.avatarDefault).resizable().scaledToFill()
                 }
             }

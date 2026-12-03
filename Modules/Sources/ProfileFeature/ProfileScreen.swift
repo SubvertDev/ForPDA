@@ -212,9 +212,7 @@ public struct ProfileScreen: View {
             HStack {
                 LazyImage(url: user.imageUrl) { state in
                     Group {
-                        if let image = state.image {
-                            image.resizable().scaledToFill()
-                        } else {
+                        AvatarImage(state) {
                             Color(.systemBackground)
                         }
                     }

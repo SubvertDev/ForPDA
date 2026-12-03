@@ -243,9 +243,7 @@ public struct EditScreen: View {
                         if store.isUserSetAvatar {
                             LazyImage(url: store.draftUser.imageUrl) { state in
                                 Group {
-                                    if let image = state.image {
-                                        image.resizable().scaledToFill()
-                                    } else {
+                                    AvatarImage(state) {
                                         Image(systemSymbol: .personCropCircle)
                                             .font(.title)
                                             .foregroundStyle(Color(.Labels.quintuple))
