@@ -8,8 +8,8 @@
 import Testing
 import UIKit
 import Models
-import SharedUI
-import BBBuilder
+@testable import SharedUI
+@testable import BBBuilder
 import CustomDump
 
 struct BBBuilderTests {
@@ -161,6 +161,80 @@ struct BBBuilderTests {
     }
     
     // MARK: - Image Attachments
+
+    @Test func onlyAnimatedSmileWithAliasUsesHDFilename() throws {
+        let animated = try #require(BBSmile.list.first { $0.code == ":-D" })
+        let still = BBSmile(":still:", "st_biggrin_000", 18, 18, "biggrin")
+        let withoutAlias = try #require(BBSmile.list.first { $0.code == ":laugh:" })
+        #expect(animated.animationURL?.absoluteString == "https://s.4pda.to/img/emot_hd/biggrin.png")
+        #expect(still.animationURL == nil)
+        #expect(withoutAlias.animationURL == nil)
+    }
+
+    @Test(arguments: [":D", ":-D", ";-)", ":dancer:"])
+    func animatedSmileKeepsItsBundledPosterInTheAnimatedSlot(code: String) throws {
+        let expectedSizes = [
+            ":D": CGSize(width: 18, height: 19),
+            ":-D": CGSize(width: 18, height: 19),
+            ";-)": CGSize(width: 18, height: 18),
+            ":dancer:": CGSize(width: 35, height: 22)
+        ]
+        let nodes = BBBuilder.build(text: code)
+        guard case let .text(text) = try #require(nodes.first) else {
+            Issue.record("Expected an inline smile")
+            return
+        }
+
+        #expect(text.string == "\u{FFFC}")
+        let attachment = try #require(text.attribute(.attachment, at: 0, effectiveRange: nil) as? SmileAttachment)
+        #expect(attachment.image != nil)
+        #expect(attachment.displaySize == expectedSizes[code])
+    }
+
+    @MainActor
+    @Test(arguments: [":happy:", ":dancer:"])
+    func smileCentersOnTheSurroundingFontsXHeight(code: String) throws {
+        let nodes = BBBuilder.build(text: "x \(code)")
+        guard case let .text(text) = try #require(nodes.first) else {
+            Issue.record("Expected a text node")
+            return
+        }
+
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: 200, height: 200))
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        let font = UIFont.systemFont(ofSize: 30)
+        storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: 2))
+
+        let attachment = try #require(storage.attribute(.attachment, at: 2, effectiveRange: nil) as? AsyncTextAttachment)
+        let bounds = attachment.attachmentBounds(
+            for: container,
+            proposedLineFragment: .zero,
+            glyphPosition: .zero,
+            characterIndex: 2
+        )
+        manager.ensureLayout(for: container)
+        let glyph = manager.glyphRange(forCharacterRange: NSRange(location: 2, length: 1), actualCharacterRange: nil)
+        #expect(abs(bounds.midY - font.xHeight / 2) < 0.01)
+        let centerY = manager.location(forGlyphAt: glyph.location).y - bounds.height / 2
+        let textCenterY = manager.location(forGlyphAt: 0).y - font.xHeight / 2
+        #expect(abs(centerY - textCenterY) < 0.01)
+    }
+
+    @MainActor
+    @Test func copyingSelectionRecoversAnimatedAndStaticSmileCodes() throws {
+        let nodes = BBBuilder.build(text: "Before :D :happy: after")
+        guard case let .text(text) = try #require(nodes.first) else {
+            Issue.record("Expected a text node")
+            return
+        }
+
+        let range = (text.string as NSString).range(of: "\u{FFFC} \u{FFFC}")
+        let selection = CopyableRichTextView.selectionWithAttachmentText(in: text, range: range)
+        #expect(selection?.string == ":D :happy:")
+    }
 
     @Test func imageInsideUrlUsesUrlAsAttachmentLink() async throws {
         let link = try #require(URL(string: "https://4pda.to/forum/index.php?showforum=281"))

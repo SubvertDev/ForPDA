@@ -28,6 +28,12 @@ public class AsyncTextAttachment: NSTextAttachment, @unchecked Sendable {
     /// Optional Dynamic Type text style used to scale `displaySize`.
     /// When set, `displaySize` is treated as the base size for `.large` content size.
     public var displaySizeTextStyle: UIFont.TextStyle?
+
+    /// Aligns the attachment's center with the center of lowercase text.
+    public var centersOnText = false
+
+    /// Text to copy in place of this attachment.
+    public var copyText: String?
 	
 	/// if determining the display size automatically this can be used to specify a maximum width. If it is not set then the text container's width will be used
 	public var maximumDisplayWidth: CGFloat?
@@ -197,18 +203,26 @@ public class AsyncTextAttachment: NSTextAttachment, @unchecked Sendable {
         glyphPosition position: CGPoint,
         characterIndex charIndex: Int
     ) -> CGRect {
-		if let displaySize {
+        if var displaySize {
             if let displaySizeTextStyle {
                 let metrics = UIFontMetrics(forTextStyle: displaySizeTextStyle)
-                let size = CGSize(
+                displaySize = CGSize(
                     width: metrics.scaledValue(for: displaySize.width),
                     height: metrics.scaledValue(for: displaySize.height)
                 )
-                return CGRect(origin: .zero, size: size)
             }
 
-			return CGRect(origin: .zero, size: displaySize)
-		}
+            var bounds = CGRect(origin: .zero, size: displaySize)
+            if centersOnText {
+                let storage = textContainer?.layoutManager?.textStorage
+                let font = [charIndex - 1, charIndex + 1, charIndex].lazy.compactMap { index -> UIFont? in
+                    guard let storage, index >= 0, index < storage.length else { return nil }
+                    return storage.attribute(.font, at: index, effectiveRange: nil) as? UIFont
+                }.first ?? .preferredFont(forTextStyle: displaySizeTextStyle ?? .body)
+                bounds.origin.y = (font.xHeight - bounds.height) / 2
+            }
+            return bounds
+        }
         
         guard let originalImageSize else {
             return .zero

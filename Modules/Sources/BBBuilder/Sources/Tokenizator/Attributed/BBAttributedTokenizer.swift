@@ -8,6 +8,10 @@ public struct BBAttributedTokenizer {
     private let input: AttributedString.UnicodeScalarView
     private var currentIndex: AttributedString.UnicodeScalarView.Index
     private var codeTagDepth = 0
+
+    private static let smilesByFirstScalar = Dictionary(grouping: BBSmile.list.filter {
+        $0.code.hasPrefix(":") || ($0.isAnimated && $0.alias != nil)
+    }) { $0.code.unicodeScalars.first! }
     
     // MARK: - Computed Properties
     
@@ -153,7 +157,7 @@ public struct BBAttributedTokenizer {
         if codeTagDepth > 0 {
             scanUntil(.openingBracket)
         } else {
-            scanUntil { $0 == .openingBracket || $0 == .colon }
+            scanUntil { $0 == .openingBracket || Self.smilesByFirstScalar[$0] != nil }
         }
         
         guard currentIndex < input.endIndex else {
@@ -165,13 +169,13 @@ public struct BBAttributedTokenizer {
         if input[currentIndex] == .openingBracket {
             let text = AttributedString(original[textStartIndex..<currentIndex])
             return .text(NSAttributedString(text))
-        } else if input[currentIndex] == .colon {
+        } else {
             if let smile = scanForSmile() {
                 if textStartIndex == currentIndex {
                     for _ in 0..<smile.code.count {
                         advanceIndex()
                     }
-                    return .openingTag(.smile, NSAttributedString(string: smile.resourceName))
+                    return .openingTag(.smile, NSAttributedString(string: smile.code))
                 } else {
                     let text = AttributedString(original[textStartIndex..<currentIndex])
                     return .text(NSAttributedString(text))
@@ -180,33 +184,13 @@ public struct BBAttributedTokenizer {
                 advanceIndex()
                 return scanForText(textStartIndex: textStartIndex, layer: layer + 1)
             }
-        } else {
-            fatalError("Kak?")
         }
     }
     
-    private mutating func scanForSmile() -> BBSmile? {
-        if input.index(after: currentIndex) < input.endIndex,
-            input[input.index(after: currentIndex)] == "\n" {
-            return nil
+    private func scanForSmile() -> BBSmile? {
+        Self.smilesByFirstScalar[input[currentIndex]]?.first {
+            input[currentIndex...].starts(with: $0.code.unicodeScalars)
         }
-        
-        var smileIndex = 0
-        while true {
-            let smile = BBSmile.list[smileIndex]
-            if smile.code.count <= input[currentIndex..<input.endIndex].count {
-                if smile.code == input[currentIndex..<input.index(currentIndex, offsetBy: smile.code.count)].toString() {
-                    return smile
-                }
-            }
-            
-            smileIndex += 1
-            if smileIndex >= BBSmile.list.count {
-                break
-            }
-        }
-                
-        return nil
     }
     
     private mutating func scanUntil(_ unicodeScalar: UnicodeScalar) {

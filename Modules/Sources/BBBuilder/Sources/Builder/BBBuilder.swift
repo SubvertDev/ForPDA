@@ -499,13 +499,25 @@ public struct BBBuilder {
             }
             
         case .smile(let smile):
-            let smile = BBSmile.list.first(where: { $0.resourceName == smile.string })!
+            let smile = BBSmile.list.first(where: { $0.code == smile.string })!
             let image = UIImage(assetName: "Smiles/" + smile.resourceName)!
-            let attachment = AsyncTextAttachment(
-                image: image,
-                displaySize: CGSize(width: CGFloat(smile.width), height: CGFloat(smile.height))
-            )
+            let displaySize = CGSize(width: smile.width, height: smile.height)
+            let attachment: AsyncTextAttachment
+            if let animationURL = smile.animationURL {
+                let animationSize = if let width = smile.animatedWidth,
+                                       let height = smile.animatedHeight,
+                                       width > 0, height > 0 {
+                    CGSize(width: width, height: height)
+                } else {
+                    displaySize
+                }
+                attachment = SmileAttachment(poster: image, displaySize: animationSize, animationURL: animationURL)
+            } else {
+                attachment = AsyncTextAttachment(image: image, displaySize: displaySize)
+            }
             attachment.displaySizeTextStyle = .callout
+            attachment.centersOnText = true
+            attachment.copyText = smile.code
             let textWithSmile = NSMutableAttributedString(attachment: attachment)
             if isFirst {
                 return .text(textWithSmile)

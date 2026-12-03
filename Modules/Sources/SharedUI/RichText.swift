@@ -12,7 +12,8 @@ public typealias URLTapHandler = (URL) -> Void
 public typealias QuoteHandler = (String) -> Void
 
 public struct RichText: View {
-    
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State public var text: NSAttributedString
     public let isSelectable: Bool
     public let font: Font?
@@ -77,21 +78,40 @@ public struct RichText: View {
     }
     
     public var body: some View {
-        RichTextEditor(text: $text, context: RichTextContext(), textKit2Enabled: false) {
-            let textView = $0 as? UITextView
-            textView?.backgroundColor = .clear
-            textView?.isEditable = false
-            textView?.isSelectable = isSelectable
-            textView?.isScrollEnabled = false
-            textView?.textDragInteraction?.isEnabled = false
-            textView?.adjustsFontForContentSizeCategory = true
+        Group {
+            if #available(iOS 17, *) {
+                editor
+                    .modifier(SmilePlayback(play: playSmileys))
+            } else {
+                editor
+                    .task(id: reduceMotion) {
+                        if !reduceMotion { await playSmileys() }
+                    }
+            }
+        }
+        .id(refreshId)
+    }
+
+    private func playSmileys() async {
+        guard let textView = delegate.textView else { return }
+        await SmileAttachment.playAll(in: textView)
+    }
+
+    private var editor: some View {
+        CopyableRichTextEditor(text: $text) { textView in
+            textView.backgroundColor = .clear
+            textView.isEditable = false
+            textView.isSelectable = isSelectable
+            textView.isScrollEnabled = false
+            textView.textDragInteraction?.isEnabled = false
+            textView.adjustsFontForContentSizeCategory = true
             
             if let font {
-                textView?.font = UIFont.preferredFont(from: font)
+                textView.font = UIFont.preferredFont(from: font)
             }
             
             if let foregroundStyle {
-                textView?.textColor = UIColor(foregroundStyle)
+                textView.textColor = UIColor(foregroundStyle)
             }
             
 //            textView?.linkTextAttributes = [
@@ -102,14 +122,27 @@ public struct RichText: View {
 //            ]
             
             if onUrlTap != nil || onQuote != nil {
-                textView?.delegate = delegate
+                textView.delegate = delegate
             }
             delegate.textView = textView
             delegate.setRefresh($refreshId)
             
-            configuration($0)
+            configuration(textView)
         }
-        .id(refreshId)
+    }
+}
+
+@available(iOS 17, *)
+private struct SmilePlayback: ViewModifier {
+    @Environment(\.accessibilityPlayAnimatedImages) private var playAnimatedImages
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let play: @MainActor () async -> Void
+
+    func body(content: Content) -> some View {
+        let allowsPlayback = playAnimatedImages && !reduceMotion
+        content.task(id: allowsPlayback) {
+            if allowsPlayback { await play() }
+        }
     }
 }
 
