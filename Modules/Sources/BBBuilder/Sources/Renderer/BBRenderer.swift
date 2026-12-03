@@ -146,8 +146,11 @@ private extension BBNode {
             
         case .background(let color, let children):
             var newAttributes = attributes
-            let dynamicColor = ForumColors(rawValue: color.lowercased())?.hexColor ?? ("FFFFFF", "000000") // TODO: !!!
-            newAttributes[NSAttributedString.Key.backgroundColor] = UIColor(dynamicTuple: dynamicColor)
+            if let dynamicColor = ForumColors(rawValue: color.lowercased())?.hexColor {
+                newAttributes[NSAttributedString.Key.backgroundColor] = UIColor(dynamicTuple: dynamicColor)
+            } else if let backgroundColor = UIColor(hex: color) {
+                newAttributes[NSAttributedString.Key.backgroundColor] = backgroundColor
+            }
             return children.map {
                 $0.render(withAttributes: newAttributes, shouldDecodeHTMLEntities: shouldDecodeHTMLEntities)
             }.joined()
