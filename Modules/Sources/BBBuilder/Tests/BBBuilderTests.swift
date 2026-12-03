@@ -442,11 +442,13 @@ struct BBBuilderTests {
     }
     
     @Test func fileAttachmentDoesNotAddNewlineForTextBefore() async throws {
-        let file = File(id: 0, name: "name.zip", size: 0, downloads: nil)
+        let file = File(id: 0, name: "name.zip", size: 0, downloads: 12)
         let text = "Text: " + String.fileAttachment(id: file.id)
-        let nodes = BBBuilder.build(text: text, attachments: [.file(id: file.id)])
+        let nodes = BBBuilder.build(text: text, attachments: [.file(id: file.id, downloads: file.downloads)])
         if case let .text(text) = nodes.first, nodes.count == 1 {
-            #expect(text.string == "Text: " + fileConstructor(file))
+            let prefix = "Text: " + fileConstructor(file)
+            let expected = [prefix + " Downloads: 12", prefix + " Скачиваний: 12"]
+            #expect(expected.contains(text.string))
         } else {
             Issue.record("First node is not text or there's more nodes")
         }
@@ -478,11 +480,7 @@ private struct File {
 }
 
 private func fileConstructor(_ file: File) -> String {
-    var result = "\u{FFFC}\(file.name) (\(file.size) Б)"
-    if let downloads = file.downloads {
-        result.append(" Скачиваний: \(downloads)")
-    }
-    return result
+    "\u{FFFC}\(file.name) (\(file.size) Б)"
 }
 
 private extension Models.Attachment {

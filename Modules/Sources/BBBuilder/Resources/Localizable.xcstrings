@@ -1,0 +1,17 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Downloads: %lld" : {
+      "comment" : "Download count shown after a file attachment's size.",
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скачиваний: %lld"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

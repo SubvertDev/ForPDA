@@ -477,8 +477,8 @@ public struct BBBuilder {
                 mutableString.addAttribute(.font, value: UIFont.defaultBBFont, range: .fullRange(of: mutableString))
                 
                 if let downloadCount = attachment.downloadCount {
-                    let info = " Cкачиваний: \(downloadCount)"
-                    mutableString.append(NSAttributedString(string: info, attributes: [
+                    let info = String(localized: "Downloads: \(downloadCount)", bundle: .module)
+                    mutableString.append(NSAttributedString(string: " " + info, attributes: [
                         .font: UIFont.preferredFont(forBBCodeSize: 1),
                         .foregroundColor: UIColor(resource: .Labels.teritary)
                     ]))
