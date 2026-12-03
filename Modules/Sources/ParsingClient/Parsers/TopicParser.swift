@@ -262,7 +262,7 @@ public struct TopicParser {
         return Post(
             id: id,
             flag: ForumFlag(rawValue: flag),
-            content: content,
+            content: content.convertCodes(),
             author: Post.Author(
                 id: authorId,
                 name: authorName.convertCodes(),
