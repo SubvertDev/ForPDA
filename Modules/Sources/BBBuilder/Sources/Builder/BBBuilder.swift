@@ -516,7 +516,7 @@ public struct BBBuilder {
                 attachment = AsyncTextAttachment(image: image, displaySize: displaySize)
             }
             attachment.displaySizeTextStyle = .callout
-            attachment.centersOnText = true
+            attachment.centersOnText = false // TODO: Some smiles are way too down with that, investigate later
             attachment.copyText = smile.code
             let textWithSmile = NSMutableAttributedString(attachment: attachment)
             if isFirst {

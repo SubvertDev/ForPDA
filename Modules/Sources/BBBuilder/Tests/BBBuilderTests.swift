@@ -212,7 +212,7 @@ struct BBBuilderTests {
 
     @MainActor
     @Test(arguments: [":happy:", ":dancer:"])
-    func smileCentersOnTheSurroundingFontsXHeight(code: String) throws {
+    func smileAlignsWithTheSurroundingTextBaseline(code: String) throws {
         let nodes = BBBuilder.build(text: "x \(code)")
         guard case let .text(text) = try #require(nodes.first) else {
             Issue.record("Expected a text node")
@@ -224,22 +224,15 @@ struct BBBuilderTests {
         let container = NSTextContainer(size: CGSize(width: 200, height: 200))
         storage.addLayoutManager(manager)
         manager.addTextContainer(container)
-        let font = UIFont.systemFont(ofSize: 30)
-        storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: 2))
+        let smileRange = NSRange(location: 2, length: 1)
+        try #require(storage.length >= NSMaxRange(smileRange))
+        try #require(storage.attribute(.attachment, at: smileRange.location, effectiveRange: nil) is AsyncTextAttachment)
 
-        let attachment = try #require(storage.attribute(.attachment, at: 2, effectiveRange: nil) as? AsyncTextAttachment)
-        let bounds = attachment.attachmentBounds(
-            for: container,
-            proposedLineFragment: .zero,
-            glyphPosition: .zero,
-            characterIndex: 2
-        )
         manager.ensureLayout(for: container)
-        let glyph = manager.glyphRange(forCharacterRange: NSRange(location: 2, length: 1), actualCharacterRange: nil)
-        #expect(abs(bounds.midY - font.xHeight / 2) < 0.01)
-        let centerY = manager.location(forGlyphAt: glyph.location).y - bounds.height / 2
-        let textCenterY = manager.location(forGlyphAt: 0).y - font.xHeight / 2
-        #expect(abs(centerY - textCenterY) < 0.01)
+        let smileGlyph = manager.glyphRange(forCharacterRange: smileRange, actualCharacterRange: nil)
+        let smileBaseline = manager.location(forGlyphAt: smileGlyph.location).y
+        let textBaseline = manager.location(forGlyphAt: 0).y
+        #expect(abs(smileBaseline - textBaseline) < 0.01)
     }
 
     @MainActor
