@@ -162,6 +162,25 @@ struct BBBuilderTests {
     
     // MARK: - Image Attachments
 
+    @Test(arguments: [
+        ("Format:PNG or JPEG", "Format:PNG or JPEG"),
+        ("Thanks :D!", "Thanks :D!"),
+        ("Works :D and :happy: too", "Works \u{FFFC} and \u{FFFC} too"),
+        ("Great:happy:news!", "Great\u{FFFC}news!"),
+        ("Thanks!:happy::dancer:!", "Thanks!\u{FFFC}\u{FFFC}!"),
+        ("First line\n:-) Next line", "First line\n\u{FFFC} Next line"),
+        (":D Great news", "\u{FFFC} Great news"),
+        ("Great news :D", "Great news \u{FFFC}")
+    ])
+    func smileRenderingRespectsCodeBoundaries(source: String, expected: String) throws {
+        let node = try #require(BBBuilder.build(text: source).first)
+        guard case let .text(text) = node else {
+            Issue.record("Expected a text node")
+            return
+        }
+        #expect(text.string == expected)
+    }
+
     @Test func onlyAnimatedSmileWithAliasUsesHDFilename() throws {
         let animated = try #require(BBSmile.list.first { $0.code == ":-D" })
         let still = BBSmile(":still:", "st_biggrin_000", 18, 18, "biggrin")

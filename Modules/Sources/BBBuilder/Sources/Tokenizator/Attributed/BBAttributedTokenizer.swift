@@ -188,8 +188,14 @@ public struct BBAttributedTokenizer {
     }
     
     private func scanForSmile() -> BBSmile? {
-        Self.smilesByFirstScalar[input[currentIndex]]?.first {
-            input[currentIndex...].starts(with: $0.code.unicodeScalars)
+        let hasLeadingBoundary = previousChar?.properties.isWhitespace ?? true
+        let remaining = input[currentIndex...]
+        return Self.smilesByFirstScalar[input[currentIndex]]?.first { smile in
+            let code = smile.code.unicodeScalars
+            guard remaining.starts(with: code) else { return false }
+            if code.first == .colon && code.last == .colon { return true }
+            guard hasLeadingBoundary else { return false }
+            return remaining.dropFirst(code.count).first?.properties.isWhitespace ?? true
         }
     }
     
