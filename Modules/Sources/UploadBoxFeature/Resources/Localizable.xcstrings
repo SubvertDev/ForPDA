@@ -141,6 +141,16 @@
         }
       }
     },
+    "The selected files will be sent along with the message." : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выбранные файлы будут отправлены вместе с сообщением."
+          }
+        }
+      }
+    },
     "Try Again" : {
       "localizations" : {
         "ru" : {

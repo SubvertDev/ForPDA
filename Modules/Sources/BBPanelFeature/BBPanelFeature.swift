@@ -69,7 +69,7 @@ public struct BBPanelFeature: Reducer, Sendable {
         var alertInput = ""
         var textSize = 1
         
-        var isUploading = false
+        public internal(set) var isUploading = false
         var uploadedFiles = 0
         var showUploadBox = false
         
@@ -83,6 +83,7 @@ public struct BBPanelFeature: Reducer, Sendable {
             self.supportsUpload = supportsUpload
             self.allowedExtensions = allowedExtensions
             self.existsFiles = existsFiles
+            self.upload.isQms = panelType == .qms
         }
     }
     
@@ -192,6 +193,8 @@ public struct BBPanelFeature: Reducer, Sendable {
                 return .send(.delegate(.tagTapped(tag)))
                 
             case let .upload(.delegate(.fileHasBeenTapped(id, name))):
+                // QMS sends files as message attachments, not inline tags
+                guard state.panelWith != .qms else { return .none }
                 return .send(.delegate(.tagTapped(("[attachment=\"\(id):\(name)\"]", ""))))
                 
             case .upload(.delegate(.someFileUploading)):

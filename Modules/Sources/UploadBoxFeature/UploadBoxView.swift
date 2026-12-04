@@ -147,8 +147,14 @@ public struct UploadBoxView: View {
                             .font(.body)
                             .foregroundStyle(Color(.Labels.teritary))
                         
-                        Text("The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post.", bundle: .module)
-                            .font(.footnote)
+                        Group {
+                            if store.isQms {
+                                Text("The selected files will be sent along with the message.", bundle: .module)
+                            } else {
+                                Text("The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post.", bundle: .module)
+                            }
+                        }
+                        .font(.footnote)
                             .foregroundStyle(Color(.Labels.teritary))
                     }
                     .padding(.leading, 6)
