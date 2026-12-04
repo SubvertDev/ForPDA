@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Bookmark deleted" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закладка удалена"
+          }
+        }
+      }
+    },
     "Bookmarks" : {
       "localizations" : {
         "ru" : {
@@ -11,21 +21,57 @@
         }
       }
     },
-    "Bookmarks will appear soon" : {
+    "Bookmarks are synced with your 4PDA account" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скоро появятся закладки"
+            "value" : "Закладки синхронизируются с вашим аккаунтом 4PDA"
           }
         }
       }
     },
-    "COMING SOON" : {
-
+    "Copy Link" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопировать ссылку"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить"
+          }
+        }
+      }
+    },
+    "Link copied" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ссылка скопирована"
+          }
+        }
+      }
+    },
+    "Log in to see bookmarks" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войдите, чтобы увидеть закладки"
+          }
+        }
+      }
     },
     "No bookmarks" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ru" : {
           "stringUnit" : {
@@ -35,23 +81,12 @@
         }
       }
     },
-    "Tap “Add To Bookmarks” in article menu, to save it here" : {
-      "extractionState" : "stale",
+    "Tap “Add To Bookmarks” in topic, forum or article menu, to save it here" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нажмите в меню статьи пункт “Добавить в закладки”, чтобы сохранить ее сюда"
-          }
-        }
-      }
-    },
-    "They're currently in development, stay tuned for updates" : {
-      "localizations" : {
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пока они находятся в разработке, следите за обновлениями"
+            "value" : "Нажмите «В закладки» в меню темы, форума или статьи, чтобы сохранить ее сюда"
           }
         }
       }

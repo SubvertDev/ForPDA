@@ -138,6 +138,7 @@ public struct ArticlesListFeature: Reducer, Sendable {
     @Dependency(\.pasteboardClient) private var pasteboardClient
     @Dependency(\.hapticClient) private var hapticClient
     @Dependency(\.continuousClock) private var clock
+    @Dependency(\.notificationCenter) private var notificationCenter
     
     // MARK: - Body
     
@@ -252,8 +253,14 @@ public struct ArticlesListFeature: Reducer, Sendable {
             return .run { _ in await open(url: article.url) }
             
         case .addToBookmarks:
-            assertionFailure("Not implemented")
-            return .run { _ in await hapticClient.play(.rigid) }
+            return .run { _ in
+                let status = try await apiClient.addBookmark(0, article.title, .url(url: article.url))
+                await toastClient.showToast(status ? .addedToBookmarks : .whoopsSomethingWentWrong)
+                if status { notificationCenter.post(name: .bookmarksUpdated, object: nil) }
+            } catch: { error, _ in
+                analyticsClient.capture(error)
+                await toastClient.showToast(.whoopsSomethingWentWrong)
+            }
         }
         return .none
     }

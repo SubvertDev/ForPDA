@@ -65,7 +65,7 @@ extension ForumFeature {
                     case .sort:
                         break // TODO: Add
                     case .toBookmarks:
-                        break // TODO: Add
+                        analytics.log(ForumEvent.menuAddToBookmarks(state.forumId))
                     case .createTopic:
                         break // TODO: Add
                     case .tickets:

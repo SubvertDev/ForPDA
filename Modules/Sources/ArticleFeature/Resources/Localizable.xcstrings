@@ -31,6 +31,16 @@
         }
       }
     },
+    "Add to bookmarks" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить в закладки"
+          }
+        }
+      }
+    },
     "Comment has been deleted" : {
       "localizations" : {
         "ru" : {

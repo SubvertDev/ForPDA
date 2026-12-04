@@ -11,86 +11,173 @@ import SFSafeSymbols
 import SharedUI
 import Models
 
+@ViewAction(for: BookmarksFeature.self)
 public struct BookmarksScreen: View {
-    
+
+    // MARK: - Properties
+
     @Perception.Bindable public var store: StoreOf<BookmarksFeature>
     @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
-    
+
+    // MARK: - Init
+
     public init(store: StoreOf<BookmarksFeature>) {
         self.store = store
     }
-    
+
+    // MARK: - Body
+
     public var body: some View {
         WithPerceptionTracking {
             ZStack {
                 backgroundColors.primary
                     .ignoresSafeArea()
-                
-                VStack(spacing: 0) {
-                    ComingSoonTape()
-                        .rotationEffect(Angle(degrees: 12))
-                        .padding(.bottom, 100)
-                    
-                    EmptyBookmarks()
-                    
-                    ComingSoonTape()
-                        .rotationEffect(Angle(degrees: -20))
-                        .padding(.top, 80)
+
+                if !store.isUserAuthorized {
+                    EmptyState(
+                        title: LocalizedStringResource("Log in to see bookmarks", bundle: .module),
+                        subtitle: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
+                    )
+                } else if store.shouldShowEmptyState {
+                    EmptyState(
+                        title: LocalizedStringResource("No bookmarks", bundle: .module),
+                        subtitle: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
+                    )
+                } else if !store.isLoading {
+                    List {
+                        Section {
+                            ForEach(store.bookmarks, id: \.id) { bookmark in
+                                BookmarkRow(bookmark)
+                            }
+                        }
+                        .listRowBackground(backgroundColors.tertiary)
+                    }
+                    .scrollContentBackground(.hidden)
+                    .refreshable {
+                        await send(.onRefresh).finish()
+                    }
+                } else {
+                    PDALoader()
+                        .frame(width: 24, height: 24)
                 }
-                .frame(width: UIScreen.main.bounds.width)
             }
-            .navigationTitle(Text("Bookmarks", bundle: .module))
-            ._toolbarTitleDisplayMode(.large)
-            .toolbarBackground(backgroundColors.primary, for: .navigationBar)
-            .onAppear {
-                store.send(.onAppear)
+            .animation(.default, value: store.bookmarks)
+            .navigationTitle(navigationTitle)
+            ._toolbarTitleDisplayMode(store.folderName == nil ? .large : .inline)
+            .onFirstAppear {
+                send(.onFirstAppear)
             }
         }
     }
-    
-    // MARK: - Empty Screen
-    
+
+    private var navigationTitle: Text {
+        if let folderName = store.folderName {
+            return Text(folderName)
+        }
+        return Text("Bookmarks", bundle: .module)
+    }
+
+    // MARK: - Bookmark Row
+
     @ViewBuilder
-    private func EmptyBookmarks() -> some View {
+    private func BookmarkRow(_ bookmark: Bookmark) -> some View {
+        Button {
+            send(.bookmarkTapped(bookmark))
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemSymbol: bookmark.isFolder ? .folder : bookmark.symbol)
+                    .font(.body)
+                    .foregroundStyle(tintColor)
+                    .frame(width: 24)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(bookmark.name)
+                        .font(.body)
+                        .foregroundStyle(Color(.Labels.primary))
+                        .lineLimit(2)
+
+                    if !bookmark.isFolder, let url = bookmark.absoluteURL {
+                        Text(url.absoluteString)
+                            .font(.caption)
+                            .foregroundStyle(Color(.Labels.teritary))
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                if bookmark.isFolder {
+                    Image(systemSymbol: .chevronRight)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(.Labels.quintuple))
+                }
+            }
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            if !bookmark.isFolder {
+                ContextButton(text: LocalizedStringResource("Copy Link", bundle: .module), symbol: .docOnDoc) {
+                    send(.contextMenu(.copyLink, bookmark))
+                }
+            }
+
+            ContextButton(text: LocalizedStringResource("Delete", bundle: .module), symbol: .trash, role: .destructive) {
+                send(.contextMenu(.delete, bookmark))
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                send(.contextMenu(.delete, bookmark))
+            } label: {
+                Label {
+                    Text("Delete", bundle: .module)
+                } icon: {
+                    Image(systemSymbol: .trash)
+                }
+            }
+        }
+    }
+
+    // MARK: - Empty State
+
+    @ViewBuilder
+    private func EmptyState(title: LocalizedStringResource, subtitle: LocalizedStringResource) -> some View {
         VStack(spacing: 0) {
             Image(systemSymbol: .bookmark)
                 .font(.title)
                 .foregroundStyle(tintColor)
                 .frame(width: 48, height: 48)
                 .padding(.bottom, 8)
-            
-//            Text("No bookmarks", bundle: .module)
-            Text("Bookmarks will appear soon", bundle: .module)
+
+            Text(title)
                 .font(.title3)
                 .bold()
                 .foregroundColor(Color(.Labels.primary))
                 .padding(.bottom, 6)
-            
-//            Text("Tap “Add To Bookmarks” in article menu, to save it here", bundle: .module)
-            Text("They're currently in development, stay tuned for updates", bundle: .module)
+
+            Text(subtitle)
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Color(.Labels.teritary))
                 .padding(.horizontal, 55)
         }
     }
-    
-    // MARK: Coming Soon Tape
-    
-    @ViewBuilder
-    private func ComingSoonTape() -> some View {
-        HStack(spacing: 8) {
-            ForEach(0..<6, id: \.self) { index in
-                Text("COMING SOON")
-                    .font(.footnote)
-                    .foregroundStyle(Color(.Labels.primaryInvariably))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .lineLimit(1)
-            }
-        }
-        .frame(width: UIScreen.main.bounds.width * 2, height: 26)
-        .background(tintColor)
+}
+
+// MARK: - Helpers
+
+private extension Bookmark {
+    var symbol: SFSymbol {
+        guard let url = absoluteURL?.absoluteString else { return .link }
+        if url.contains("showtopic=") { return .textBubble }
+        if url.contains("showforum=") || url.contains("act=idx") { return .bubbleLeftAndBubbleRight }
+        if url.contains("showuser=") { return .person }
+        if url.contains("act=qms") { return .person2 }
+        if url.contains("devdb") { return .iphone }
+        return .docText
     }
 }
 
@@ -103,6 +190,8 @@ public struct BookmarksScreen: View {
                 initialState: BookmarksFeature.State()
             ) {
                 BookmarksFeature()
+            } withDependencies: {
+                $0.apiClient = .previewValue
             }
         )
     }

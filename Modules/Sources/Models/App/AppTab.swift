@@ -12,7 +12,9 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
     case articles = 0
     case favorites
     case forum
-    case more
+    // Explicit raw values keep `AppSettings.startPage` stored values valid
+    case bookmarks = 4
+    case more = 3
     
     public var iconSymbol: SFSymbol {
         switch self {
@@ -22,6 +24,8 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return .starBubble
         case .forum:
             return .bubbleLeftAndBubbleRight
+        case .bookmarks:
+            return .bookmark
         case .more:
             return .squareGrid2x2Fill
         }
@@ -35,6 +39,8 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return LocalizedStringResource("Favorites", bundle: .module)
         case .forum:
             return LocalizedStringResource("Forum", bundle: .module)
+        case .bookmarks:
+            return LocalizedStringResource("Bookmarks", bundle: .module)
         case .more:
             return LocalizedStringResource("More", bundle: .module)
         }

@@ -147,3 +147,24 @@ public extension Bookmark {
         deleted: false
     )
 }
+
+// MARK: - Helpers
+
+public extension Bookmark {
+    
+    static let baseURL = URL(string: "https://4pda.to/")!
+    
+    var isFolder: Bool {
+        if case .folder = format { return true }
+        return false
+    }
+    
+    /// Site stores full links, but relative ones (e.g. `forum/index.php?showtopic=1`)
+    /// are resolved against 4pda.to just in case.
+    var absoluteURL: URL? {
+        guard case let .url(url) = format else { return nil }
+        if url.scheme != nil { return url }
+        let path = url.absoluteString.hasPrefix("/") ? String(url.absoluteString.dropFirst()) : url.absoluteString
+        return URL(string: path, relativeTo: Bookmark.baseURL)?.absoluteURL
+    }
+}

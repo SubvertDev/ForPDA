@@ -29,6 +29,7 @@ public struct ArticleFeature: Reducer, Sendable {
     public enum ArticleMenuAction: Sendable {
         case copyLink
         case shareLink
+        case addToBookmarks
     }
     
     // MARK: - Localizations
@@ -168,6 +169,7 @@ public struct ArticleFeature: Reducer, Sendable {
     @Dependency(\.analyticsClient) var analyticsClient
     @Dependency(\.pasteboardClient) var pasteboardClient
     @Dependency(\.notificationsClient) var notificationsClient
+    @Dependency(\.notificationCenter) var notificationCenter
     @Dependency(\.openURL) var openURL
     @Dependency(\.dismiss) var dismiss
     @Dependency(\.continuousClock) var clock
@@ -474,6 +476,17 @@ public struct ArticleFeature: Reducer, Sendable {
             
         case .shareLink:
             state.destination = .share(state.articlePreview.url)
+            
+        case .addToBookmarks:
+            let title = state.article?.title ?? state.articlePreview.title
+            return .run { [url = state.articlePreview.url, title] _ in
+                let status = try await apiClient.addBookmark(0, title, .url(url: url))
+                await toastClient.showToast(status ? .addedToBookmarks : .whoopsSomethingWentWrong)
+                if status { notificationCenter.post(name: .bookmarksUpdated, object: nil) }
+            } catch: { error, _ in
+                analyticsClient.capture(error)
+                await toastClient.showToast(.whoopsSomethingWentWrong)
+            }
         }
         
         return .none
