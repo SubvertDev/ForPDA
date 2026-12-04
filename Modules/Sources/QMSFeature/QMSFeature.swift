@@ -14,7 +14,6 @@ import Models
 import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
-import ExyteChat
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -24,6 +23,7 @@ public struct QMSFeature: Reducer, Sendable {
     private enum CancelID: Hashable {
         case observe
         case triggers
+        case render
     }
     
     // MARK: - State
@@ -37,7 +37,10 @@ public struct QMSFeature: Reducer, Sendable {
         
         public let chatId: Int
         public var chat: QMSChat?
-        public var messages: [Message] = []
+        /// Feed rows, built in background from `chat`
+        public var items: [QMSChatItem] = []
+        /// Incremented to scroll the feed to the newest message
+        var scrollToBottomRequest = 0
         
         var hasMoreOlderMessages = true
         var isLoadingMore = false
@@ -72,7 +75,7 @@ public struct QMSFeature: Reducer, Sendable {
         case view(View)
         public enum View {
             case onAppear
-            case sendMessageButtonTapped(DraftMessage)
+            case sendMessageButtonTapped
             case loadMoreTriggered
             case urlTapped(URL)
         }
@@ -83,6 +86,7 @@ public struct QMSFeature: Reducer, Sendable {
             case syncFinished(Result<Void, any Error>)
             case olderLoaded(Result<Void, any Error>)
             case snapshotUpdated(QMSDialogSnapshot)
+            case itemsBuilt([QMSChatItem])
             case messageSendError(any Error)
         }
         
@@ -140,14 +144,16 @@ public struct QMSFeature: Reducer, Sendable {
                     .cancellable(id: CancelID.triggers, cancelInFlight: true)
                 ])
                 
-            case let .view(.sendMessageButtonTapped(draftMessage)):
-                guard !state.isSending, !draftMessage.text.isEmpty else { return .none }
+            case .view(.sendMessageButtonTapped):
+                let text = state.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !state.isSending, !text.isEmpty else { return .none }
                 
+                state.draftSnapshot = state.draftText
                 state.draftText = ""
-                state.draftSnapshot = draftMessage.text
                 state.isSending = true
+                state.scrollToBottomRequest += 1
                 
-                return .run { [chatId = state.chatId, message = draftMessage.text] send in
+                return .run { [chatId = state.chatId, message = text] send in
                     try await qmsClient.sendMessage(chatId: chatId, message: message)
                     // Don't rely on socket event, it may never come for the current chat
                     await send(.internal(.sync))
@@ -158,10 +164,13 @@ public struct QMSFeature: Reducer, Sendable {
             case .view(.loadMoreTriggered):
                 guard !state.isLoadingMore, state.hasMoreOlderMessages else { return .none }
                 state.isLoadingMore = true
-                return .run { [id = state.chatId] send in
-                    let result = await Result { try await qmsStore.loadOlder(dialogId: id) }
-                    await send(.internal(.olderLoaded(result)))
-                }
+                return .merge(
+                    buildItems(state),
+                    .run { [id = state.chatId] send in
+                        let result = await Result { try await qmsStore.loadOlder(dialogId: id) }
+                        await send(.internal(.olderLoaded(result)))
+                    }
+                )
                 
             case let .internal(.messageSendError(error)):
                 state.isSending = false
@@ -224,16 +233,15 @@ public struct QMSFeature: Reducer, Sendable {
                 if case let .failure(error) = result {
                     analyticsClient.capture(error)
                 }
-                return .none
+                return buildItems(state)
                 
             case let .internal(.snapshotUpdated(snapshot)):
                 state.chat = snapshot.chat
                 state.hasMoreOlderMessages = snapshot.hasMoreOlder
-                state.messages = makeLocalMessages(
-                    from: snapshot.chat.messages,
-                    chat: snapshot.chat,
-                    currentUserId: state.userSession?.userId ?? 0
-                )
+                return buildItems(state)
+                
+            case let .internal(.itemsBuilt(items)):
+                state.items = items
                 return .none
                 
             case .binding:
@@ -248,39 +256,22 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Shared Logic
     
-    private func makeLocalMessages(
-        from remoteMessages: [QMSMessage],
-        chat: QMSChat,
-        currentUserId: Int
-    ) -> [Message] {
-        var localMessages = remoteMessages.map { remoteMessage in
-            let isCurrentUser = currentUserId == remoteMessage.senderId
-            let user = User(
-                id: String(remoteMessage.senderId),
-                name: isCurrentUser ? "You" : chat.partnerName,
-                avatarURL: isCurrentUser ? nil : chat.avatarUrl ?? Links.defaultQMSAvatar,
-                isCurrentUser: isCurrentUser
+    /// Builds feed rows off the main thread, BB rendering of new messages may take a while
+    private func buildItems(_ state: State) -> Effect<Action> {
+        guard let chat = state.chat else { return .none }
+        return .run { [
+            userId = state.userSession?.userId ?? 0,
+            isLoadingOlder = state.isLoadingMore
+        ] send in
+            let items = QMSChatItemsBuilder.build(
+                messages: chat.messages,
+                chat: chat,
+                currentUserId: userId,
+                isLoadingOlder: isLoadingOlder,
+                render: QMSMessageRenderer.shared.render
             )
-            
-            return Message(
-                id: String(remoteMessage.id),
-                user: user,
-                status: .none,
-                createdAt: remoteMessage.date,
-                text: remoteMessage.processedText
-            )
+            await send(.internal(.itemsBuilt(items)))
         }
-        
-        for index in localMessages.indices {
-            guard localMessages[index].user.isCurrentUser else { continue }
-            localMessages[index].status = .read
-        }
-        
-        for index in localMessages.indices.suffix(chat.unreadCount) {
-            guard localMessages[index].user.isCurrentUser else { continue }
-            localMessages[index].status = .sent
-        }
-        
-        return localMessages
+        .cancellable(id: CancelID.render, cancelInFlight: true)
     }
-    }
+}

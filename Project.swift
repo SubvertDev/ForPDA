@@ -533,7 +533,6 @@ let project = Project(
                     .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
-                    .SPM.ExyteChat,
                     .SPM.NukeUI,
                     .SPM.SFSafeSymbols,
                     .SPM.SkeletonUI,
@@ -1007,6 +1006,25 @@ let project = Project(
                 )
             ),
         
+            .target(
+                name: "QMSFeatureTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".QMSFeature.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/QMSFeatureTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.QMSFeature,
+                    .SPM.TCA,
+                ],
+                settings: .settings(
+                    base: .targetSettings.merging(.sharingAliasFix),
+                    defaultSettings: .recommended
+                )
+            ),
+        
 //            .target(
 //                name: "ForPDATests",
 //                destinations: .iOS,
@@ -1447,7 +1465,6 @@ extension TargetDependency.SPM {
     static let AlertToast =     TargetDependency.external(name: "AlertToast")
     static let Cache =          TargetDependency.external(name: "Cache")
     static let CustomDump =     TargetDependency.external(name: "CustomDump")
-    static let ExyteChat =      TargetDependency.external(name: "ExyteChat")
     static let MemberwiseInit = TargetDependency.external(name: "MemberwiseInit")
     static let Nuke =           TargetDependency.external(name: "Nuke")
     static let NukeUI =         TargetDependency.external(name: "NukeUI")
