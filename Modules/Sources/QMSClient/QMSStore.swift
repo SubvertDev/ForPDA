@@ -13,10 +13,25 @@ public struct QMSDialogSnapshot: Equatable, Sendable, Codable {
     public var chat: QMSChat
     /// There are messages older than the oldest loaded one
     public var hasMoreOlder: Bool
+    /// Messages sent from this device that are not in `chat.messages` yet, oldest first
+    public var outgoing: [QMSOutgoingMessage]
 
-    public init(chat: QMSChat, hasMoreOlder: Bool) {
+    public init(chat: QMSChat, hasMoreOlder: Bool, outgoing: [QMSOutgoingMessage] = []) {
         self.chat = chat
         self.hasMoreOlder = hasMoreOlder
+        self.outgoing = outgoing
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case chat, hasMoreOlder, outgoing
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        chat = try container.decode(QMSChat.self, forKey: .chat)
+        hasMoreOlder = try container.decode(Bool.self, forKey: .hasMoreOlder)
+        // Absent in caches written before outgoing messages existed
+        outgoing = try container.decodeIfPresent([QMSOutgoingMessage].self, forKey: .outgoing) ?? []
     }
 }
 
@@ -29,10 +44,14 @@ public struct QMSDialogSnapshot: Equatable, Sendable, Codable {
 public actor QMSStore {
 
     public typealias LoadChat = @Sendable (_ id: Int, _ lastMessageId: Int, _ offset: Int) async throws -> QMSChat
+    public typealias SendMessage = @Sendable (_ dialogId: Int, _ text: String, _ attachmentIds: [Int]) async throws -> Void
 
     private let loadChat: LoadChat
+    private let sendMessage: SendMessage
     private let cache: QMSDialogCache
     private let pageSize: Int
+    private let now: @Sendable () -> Date
+    private let makeId: @Sendable () -> UUID
 
     private var snapshots: [Int: QMSDialogSnapshot] = [:]
     private var observers: [Int: [UUID: AsyncStream<QMSDialogSnapshot>.Continuation]] = [:]
@@ -41,10 +60,20 @@ public actor QMSStore {
     private var pendingSync: Set<Int> = []
     private var olderTasks: [Int: Task<Void, any Error>] = [:]
 
-    public init(loadChat: @escaping LoadChat, cache: QMSDialogCache, pageSize: Int = 30) {
+    public init(
+        loadChat: @escaping LoadChat,
+        sendMessage: @escaping SendMessage = { _, _, _ in },
+        cache: QMSDialogCache,
+        pageSize: Int = 30,
+        now: @escaping @Sendable () -> Date = { Date() },
+        makeId: @escaping @Sendable () -> UUID = { UUID() }
+    ) {
         self.loadChat = loadChat
+        self.sendMessage = sendMessage
         self.cache = cache
         self.pageSize = pageSize
+        self.now = now
+        self.makeId = makeId
     }
 
     // MARK: - Observe
@@ -62,7 +91,19 @@ public actor QMSStore {
             Task { await self?.removeObserver(dialogId: dialogId, token: token) }
         }
 
-        if snapshots[dialogId] == nil, let cached = await cache.load(dialogId) {
+        if snapshots[dialogId] == nil, var cached = await cache.load(dialogId) {
+            // App was closed in the middle of sending, it's unknown whether it reached the server,
+            // so the user decides to retry or discard
+            cached.outgoing = cached.outgoing.compactMap { message in
+                switch message.state {
+                case .sent: return nil
+                case .failed: return message
+                case .sending:
+                    var message = message
+                    message.state = .failed
+                    return message
+                }
+            }
             // Could be filled by sync while cache was loading
             if snapshots[dialogId] == nil {
                 snapshots[dialogId] = cached
@@ -126,6 +167,65 @@ public actor QMSStore {
         try await task.value
     }
 
+    // MARK: - Send
+
+    /// Shows the message in the dialog right away and sends it.
+    /// On failure the message stays in the dialog as failed until `retry` or `discard`.
+    @discardableResult
+    public func send(
+        dialogId: Int,
+        text: String,
+        attachments: [QMSOutgoingMessage.Attachment] = []
+    ) async -> UUID? {
+        guard snapshots[dialogId] != nil else { return nil }
+        let message = QMSOutgoingMessage(
+            id: makeId(),
+            text: text,
+            attachments: attachments,
+            date: now(),
+            state: .sending
+        )
+        await updateSnapshot(dialogId) { $0.outgoing.append(message) }
+        await deliver(dialogId: dialogId, messageId: message.id)
+        return message.id
+    }
+
+    public func retry(dialogId: Int, messageId: UUID) async {
+        guard outgoingMessage(dialogId: dialogId, id: messageId)?.state == .failed else { return }
+        await updateOutgoing(dialogId: dialogId, id: messageId) { $0.state = .sending }
+        await deliver(dialogId: dialogId, messageId: messageId)
+    }
+
+    public func discard(dialogId: Int, messageId: UUID) async {
+        guard outgoingMessage(dialogId: dialogId, id: messageId)?.state == .failed else { return }
+        await updateSnapshot(dialogId) { $0.outgoing.removeAll { $0.id == messageId } }
+    }
+
+    private func deliver(dialogId: Int, messageId: UUID) async {
+        guard let message = outgoingMessage(dialogId: dialogId, id: messageId) else { return }
+        do {
+            try await sendMessage(dialogId, message.text, message.attachments.map(\.id))
+        } catch {
+            await updateOutgoing(dialogId: dialogId, id: messageId) { $0.state = .failed }
+            return
+        }
+        await updateOutgoing(dialogId: dialogId, id: messageId) { $0.state = .sent }
+        // Brings the real message, which replaces the sent one. If it fails,
+        // the next sync will do it, the message is on the server already.
+        try? await sync(dialogId: dialogId)
+    }
+
+    private func outgoingMessage(dialogId: Int, id: UUID) -> QMSOutgoingMessage? {
+        snapshots[dialogId]?.outgoing.first { $0.id == id }
+    }
+
+    private func updateOutgoing(dialogId: Int, id: UUID, _ update: (inout QMSOutgoingMessage) -> Void) async {
+        await updateSnapshot(dialogId) { snapshot in
+            guard let index = snapshot.outgoing.firstIndex(where: { $0.id == id }) else { return }
+            update(&snapshot.outgoing[index])
+        }
+    }
+
     // MARK: - Remove
 
     /// Drops everything, e.g. on logout or cache clearing.
@@ -157,11 +257,26 @@ public actor QMSStore {
 
         var mergedChat = chat
         mergedChat.messages = merge.messages
-        let snapshot = QMSDialogSnapshot(chat: mergedChat, hasMoreOlder: hasMoreOlder)
-        guard snapshot != existing else { return }
+        var outgoing = existing?.outgoing ?? []
+        if kind == .latest {
+            // Latest page contains messages the server accepted before this request
+            outgoing.removeAll { $0.state == .sent }
+        }
+        let snapshot = QMSDialogSnapshot(chat: mergedChat, hasMoreOlder: hasMoreOlder, outgoing: outgoing)
+        await publish(snapshot, replacing: existing)
+    }
 
-        snapshots[chat.id] = snapshot
-        for continuation in observers[chat.id, default: [:]].values {
+    private func updateSnapshot(_ dialogId: Int, _ update: (inout QMSDialogSnapshot) -> Void) async {
+        guard var snapshot = snapshots[dialogId] else { return }
+        let existing = snapshot
+        update(&snapshot)
+        await publish(snapshot, replacing: existing)
+    }
+
+    private func publish(_ snapshot: QMSDialogSnapshot, replacing existing: QMSDialogSnapshot?) async {
+        guard snapshot != existing else { return }
+        snapshots[snapshot.chat.id] = snapshot
+        for continuation in observers[snapshot.chat.id, default: [:]].values {
             continuation.yield(snapshot)
         }
         await cache.save(snapshot)
@@ -182,6 +297,7 @@ extension QMSStore: DependencyKey {
         @Dependency(\.qmsClient) var qmsClient
         return QMSStore(
             loadChat: { try await qmsClient.loadChat($0, $1, $2) },
+            sendMessage: { try await qmsClient.sendMessage($0, $1, $2) },
             cache: .liveValue
         )
     }
@@ -190,6 +306,7 @@ extension QMSStore: DependencyKey {
         @Dependency(\.qmsClient) var qmsClient
         return QMSStore(
             loadChat: { try await qmsClient.loadChat($0, $1, $2) },
+            sendMessage: { try await qmsClient.sendMessage($0, $1, $2) },
             cache: .inMemory
         )
     }

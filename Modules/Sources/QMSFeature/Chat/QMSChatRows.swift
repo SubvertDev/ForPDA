@@ -14,6 +14,8 @@ struct QMSMessageRow: View {
     let message: QMSChatMessage
     /// Bubble frame in row coordinates, used to highlight only the bubble in context menu
     var onBubbleFrame: (CGRect) -> Void = { _ in }
+    /// Tap on a message that failed to send
+    var onRetry: () -> Void = {}
 
     private let avatarSize: CGFloat = 32
     private static let coordinateSpace = "QMSMessageRow"
@@ -31,6 +33,15 @@ struct QMSMessageRow: View {
                     proxy.frame(in: .named(Self.coordinateSpace))
                 } action: { frame in
                     onBubbleFrame(frame)
+                }
+                .opacity(message.status == .sending ? 0.7 : 1)
+                .overlay {
+                    // Only failed messages react to taps, others keep links tappable
+                    if message.status == .failed {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture(perform: onRetry)
+                    }
                 }
 
             if !message.isMine {
@@ -74,6 +85,14 @@ struct QMSMessageRow: View {
                 switch message.status {
                 case .none:
                     EmptyView()
+                case .sending:
+                    Image(systemName: "clock")
+                        .font(.caption2)
+                        .foregroundStyle(Color(.systemGray))
+                case .failed:
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 case .sent:
                     Image(systemName: "checkmark")
                         .font(.caption2.weight(.semibold))
