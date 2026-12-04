@@ -9,8 +9,7 @@ import SwiftUI
 import SFSafeSymbols
 
 public enum AppTab: Int, CaseIterable, Sendable, Codable {
-    // Declaration order is the order of tabs in tab bar,
-    // explicit raw values keep `AppSettings.startPage` stored values valid
+    // Order of cases defines tab bar order, raw values are persisted in `AppSettings.startPage`
     case articles = 0
     case favorites = 1
     case bookmarks = 4

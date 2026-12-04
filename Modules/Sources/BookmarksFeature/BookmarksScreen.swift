@@ -34,42 +34,7 @@ public struct BookmarksScreen: View {
                 backgroundColors.primary
                     .ignoresSafeArea()
 
-                if !store.isUserAuthorized {
-                    GenericView(
-                        systemSymbol: .bookmark,
-                        title: LocalizedStringResource("Log in to see bookmarks", bundle: .module),
-                        description: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
-                    )
-                    .padding(.horizontal, 55)
-                } else if store.hasError {
-                    GenericView.GenericError {
-                        send(.retryButtonTapped)
-                    }
-                    .padding(.horizontal, 55)
-                } else if store.shouldShowEmptyState {
-                    GenericView(
-                        systemSymbol: .bookmark,
-                        title: LocalizedStringResource("No bookmarks", bundle: .module),
-                        description: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
-                    )
-                    .padding(.horizontal, 55)
-                } else if !store.isLoading {
-                    List {
-                        Section {
-                            ForEach(store.bookmarks, id: \.id) { bookmark in
-                                BookmarkRow(bookmark)
-                            }
-                        }
-                        .listRowBackground(backgroundColors.tertiary)
-                    }
-                    .scrollContentBackground(.hidden)
-                    .refreshable {
-                        await send(.onRefresh).finish()
-                    }
-                } else {
-                    PDALoader()
-                        .frame(width: 24, height: 24)
-                }
+                Content()
             }
             .animation(.default, value: store.bookmarks)
             .navigationTitle(navigationTitle)
@@ -97,7 +62,9 @@ public struct BookmarksScreen: View {
             .alert(
                 item: $store.destination.rename,
                 title: { bookmark in
-                    bookmark.isFolder ? Text("Rename Folder", bundle: .module) : Text("Rename Bookmark", bundle: .module)
+                    bookmark.isFolder
+                    ? Text("Rename Folder", bundle: .module)
+                    : Text("Rename Bookmark", bundle: .module)
                 }
             ) { bookmark in
                 NameInput(confirmTitle: LocalizedStringResource("Save", bundle: .module)) {
@@ -115,7 +82,7 @@ public struct BookmarksScreen: View {
                             send(.moveConfirmed(bookmark, toFolderId: target.id))
                         }
                     }
-                    Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) { }
+                    Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) {}
                 }
             } message: { bookmark in
                 if store.state.moveTargets(for: bookmark).isEmpty {
@@ -135,6 +102,48 @@ public struct BookmarksScreen: View {
         return Text("Bookmarks", bundle: .module)
     }
 
+    // MARK: - Content
+
+    @ViewBuilder
+    private func Content() -> some View {
+        if !store.isUserAuthorized {
+            GenericView(
+                systemSymbol: .bookmark,
+                title: LocalizedStringResource("Log in to see bookmarks", bundle: .module),
+                description: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
+            )
+            .padding(.horizontal, 55)
+        } else if store.hasError {
+            GenericView.GenericError {
+                send(.retryButtonTapped)
+            }
+            .padding(.horizontal, 55)
+        } else if store.isEmpty {
+            GenericView(
+                systemSymbol: .bookmark,
+                title: LocalizedStringResource("No bookmarks", bundle: .module),
+                description: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
+            )
+            .padding(.horizontal, 55)
+        } else if store.isLoading {
+            PDALoader()
+                .frame(width: 24, height: 24)
+        } else {
+            List {
+                Section {
+                    ForEach(store.bookmarks, id: \.id) { bookmark in
+                        BookmarkRow(bookmark)
+                    }
+                }
+                .listRowBackground(backgroundColors.tertiary)
+            }
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await send(.onRefresh).finish()
+            }
+        }
+    }
+
     // MARK: - Bookmark Row
 
     @ViewBuilder
@@ -143,7 +152,7 @@ public struct BookmarksScreen: View {
             send(.bookmarkTapped(bookmark))
         } label: {
             HStack(spacing: 12) {
-                Image(systemSymbol: bookmark.isFolder ? .folder : bookmark.symbol)
+                Image(systemSymbol: bookmark.symbol)
                     .font(.title2)
                     .foregroundStyle(tintColor)
                     .frame(width: 32)
@@ -167,7 +176,6 @@ public struct BookmarksScreen: View {
         }
         .buttonStyle(.plain)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
-        // Separator goes under the icon too, as in other lists
         .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contextMenu {
             if !bookmark.isFolder {
@@ -208,17 +216,14 @@ public struct BookmarksScreen: View {
     // MARK: - Name Input
 
     @ViewBuilder
-    private func NameInput(confirmTitle: LocalizedStringResource, _ action: @escaping () -> Void) -> some View {
+    private func NameInput(confirmTitle: LocalizedStringResource, onConfirm: @escaping () -> Void) -> some View {
         WithPerceptionTracking {
             TextField(String(localized: "Name", bundle: .module), text: $store.nameInput)
 
-            Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) { }
+            Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) {}
 
-            // No `.disabled` here: alert doesn't re-evaluate it while typing,
-            // empty names are ignored by the reducer instead
-            Button(confirmTitle) {
-                action()
-            }
+            // Alert doesn't update `.disabled` while typing, so blank names are dropped in reducer
+            Button(confirmTitle, action: onConfirm)
         }
     }
 }
@@ -227,13 +232,23 @@ public struct BookmarksScreen: View {
 
 private extension Bookmark {
     var symbol: SFSymbol {
-        guard let url = absoluteURL?.absoluteString else { return .link }
-        if url.contains("showtopic=") { return .textBubble }
-        if url.contains("showforum=") || url.contains("act=idx") { return .bubbleLeftAndBubbleRight }
-        if url.contains("showuser=") { return .person }
-        if url.contains("act=qms") { return .person2 }
-        if url.contains("devdb") { return .iphone }
-        return .docText
+        if isFolder { return .folder }
+        guard let link = absoluteURL?.absoluteString else { return .link }
+
+        switch true {
+        case link.contains("showtopic="):
+            return .textBubble
+        case link.contains("showforum="), link.contains("act=idx"):
+            return .bubbleLeftAndBubbleRight
+        case link.contains("showuser="):
+            return .person
+        case link.contains("act=qms"):
+            return .person2
+        case link.contains("devdb"):
+            return .iphone
+        default:
+            return .docText
+        }
     }
 }
 
@@ -248,7 +263,7 @@ private func bookmarksPreview(
     }
 ) -> some View {
     @Shared(.userSession) var userSession
-    $userSession.withLock { $0 = isAuthorized ? UserSession.mock : nil }
+    $userSession.withLock { $0 = isAuthorized ? .mock : nil }
 
     return NavigationStack {
         BookmarksScreen(
@@ -284,7 +299,7 @@ private func bookmarksPreview(
 
 #Preview("Loading") {
     bookmarksPreview(bookmarks: {
-        try await Task.sleep(for: .seconds(1000))
+        try await Task.sleep(for: .seconds(3600))
         return []
     })
 }

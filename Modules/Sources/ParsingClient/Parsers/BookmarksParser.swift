@@ -25,21 +25,23 @@ public struct BookmarksParser {
             throw ParsingError.failedToCastDataToAny
         }
 
-        // Empty bookmarks list may come as an empty array or be absent
         guard let rawBookmarks = array[4] as? [[Any]] else { return [] }
-
-        // Skipping malformed entries instead of failing the whole list
         return rawBookmarks.compactMap(parseBookmark)
     }
 
-    // Bookmark layout: [id, updatedAt, isDeleted, type, parentId, number, name, url]
-    // Type: 0 - link, 1 - folder, 2 - default link added by the site (not editable)
+    private enum BookmarkType: Int {
+        case link = 0
+        case folder = 1
+        case system = 2
+    }
+
+    /// `[id, updatedAt, isDeleted, type, parentId, number, name, url?]`
     private static func parseBookmark(_ bookmark: [Any]) -> Bookmark? {
         guard bookmark.count > 6,
               let id = bookmark[0] as? Int,
               let updatedAt = bookmark[1] as? TimeInterval,
               let deleted = bookmark[2] as? Int,
-              let type = bookmark[3] as? Int,
+              let type = (bookmark[3] as? Int).flatMap(BookmarkType.init),
               let parentId = bookmark[4] as? Int,
               let number = bookmark[5] as? Int,
               let name = bookmark[6] as? String else {
@@ -47,14 +49,11 @@ public struct BookmarksParser {
         }
 
         let format: Bookmark.Format
-        if type == 1 {
+        switch type {
+        case .folder:
             format = .folder
-        } else {
-            guard bookmark.count > 7,
-                  let link = bookmark[7] as? String,
-                  let url = URL(string: link) ?? link.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:)) else {
-                return nil
-            }
+        case .link, .system:
+            guard bookmark.count > 7, let link = bookmark[7] as? String, let url = makeURL(from: link) else { return nil }
             format = .url(url: url)
         }
 
@@ -66,7 +65,12 @@ public struct BookmarksParser {
             format: format,
             updatedAt: Date(timeIntervalSince1970: updatedAt),
             deleted: deleted != 0,
-            isSystem: type == 2
+            isSystem: type == .system
         )
+    }
+
+    private static func makeURL(from link: String) -> URL? {
+        return URL(string: link)
+            ?? link.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed).flatMap(URL.init(string:))
     }
 }

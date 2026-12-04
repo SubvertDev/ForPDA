@@ -359,35 +359,17 @@ extension APIClient: DependencyKey {
                 return try await parser.parseBookmarksList(response)
             },
             addBookmark: { parentId, name, format in
-                let request = BookmarkRequest(
-                    parentId: parentId,
-                    name: name,
-                    number: 0,
-                    format: format.asRequestFormat,
-                    isDeleted: false
-                )
+                let request = BookmarkRequest(parentId: parentId, name: name, number: 0, format: format.request, isDeleted: false)
                 let response = try await api.send(MemberCommand.Bookmarks.add(data: request))
                 return Int(response.getResponseStatus()) == 0
             },
             deleteBookmark: { bookmark in
-                let request = BookmarkRequest(
-                    parentId: bookmark.parentId,
-                    name: bookmark.name,
-                    number: bookmark.number,
-                    format: bookmark.format.asRequestFormat,
-                    isDeleted: true
-                )
+                let request = BookmarkRequest(bookmark, isDeleted: true)
                 let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
                 return Int(response.getResponseStatus()) == 0
             },
             modifyBookmark: { bookmark, parentId, name in
-                let request = BookmarkRequest(
-                    parentId: parentId,
-                    name: name,
-                    number: bookmark.number,
-                    format: bookmark.format.asRequestFormat,
-                    isDeleted: false
-                )
+                let request = BookmarkRequest(bookmark, parentId: parentId, name: name)
                 let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
                 return Int(response.getResponseStatus()) == 0
             },
@@ -1093,17 +1075,28 @@ extension String {
     }
 }
 
-// MARK: - Bookmark Format Mapping
+// MARK: - Bookmark Request
+
+private extension BookmarkRequest {
+    init(_ bookmark: Bookmark, parentId: Int? = nil, name: String? = nil, isDeleted: Bool = false) {
+        self.init(
+            parentId: parentId ?? bookmark.parentId,
+            name: name ?? bookmark.name,
+            number: bookmark.number,
+            format: bookmark.format.request,
+            isDeleted: isDeleted
+        )
+    }
+}
 
 private extension Bookmark.Format {
-    var asRequestFormat: BookmarkRequest.BookmarkFormat {
+    /// Site expects absolute links
+    var request: BookmarkRequest.BookmarkFormat {
         switch self {
         case .folder:
             return .folder
         case let .url(url):
-            // Site stores bookmarks with full links
-            let absolute = url.scheme == nil ? URL(string: url.absoluteString, relativeTo: Bookmark.baseURL)?.absoluteURL : url
-            return .url(url: (absolute ?? url).absoluteString)
+            return .url(url: (absoluteURL ?? url).absoluteString)
         }
     }
 }
