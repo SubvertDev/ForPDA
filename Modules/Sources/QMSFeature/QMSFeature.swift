@@ -138,6 +138,8 @@ public struct QMSFeature: Reducer, Sendable {
                 
                 return .run { [chatId = state.chatId, message = draftMessage.text] send in
                     try await qmsClient.sendMessage(chatId: chatId, message: message)
+                    // Don't rely on socket event, it may never come for the current chat
+                    await send(.internal(.loadChat))
                 } catch: { error, send in
                     await send(.internal(.messageSendError(error)))
                 }
@@ -210,7 +212,7 @@ public struct QMSFeature: Reducer, Sendable {
                     state.messages = makeLocalMessages(
                         from: mergeResult.messages,
                         chat: mergedChat,
-                        currentUserId: state.userSession!.userId
+                        currentUserId: state.userSession?.userId ?? 0
                     )
                     state.chat = mergedChat
                     
@@ -228,9 +230,10 @@ public struct QMSFeature: Reducer, Sendable {
                 }
                 
                 analyticsClient.reportFullyDisplayed()
-                return .run { [userId = state.chat!.partnerId] send in
-                    let ids = (try? result.get().id).map { [$0] } ?? []
-                    await notificationsClient.removeNotifications(ids: ids)
+                // Chat is not marked as read if it failed to load
+                guard case let .success(chat) = result else { return .none }
+                return .run { [chatId = chat.id, userId = chat.partnerId] send in
+                    await notificationsClient.removeNotifications(ids: [chatId])
                     await send(.delegate(.fullyRead(userId)))
                 }
                 
