@@ -19,6 +19,8 @@ struct QMSChatCollectionView: UIViewControllerRepresentable {
     let onLoadOlder: () -> Void
     let onURL: (URL) -> Void
     let onAtBottomChanged: (Bool) -> Void
+    let onRetry: (UUID) -> Void
+    let onDiscard: (UUID) -> Void
 
     func makeUIViewController(context: Context) -> QMSChatViewController {
         QMSChatViewController()
@@ -28,6 +30,8 @@ struct QMSChatCollectionView: UIViewControllerRepresentable {
         controller.onLoadOlder = onLoadOlder
         controller.onURL = onURL
         controller.onAtBottomChanged = onAtBottomChanged
+        controller.onRetry = onRetry
+        controller.onDiscard = onDiscard
         controller.previewBackgroundColor = UIColor(background)
         controller.update(items: items, hasMoreOlder: hasMoreOlder)
         controller.handleScrollToBottomRequest(scrollToBottomRequest)
@@ -39,6 +43,8 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
     var onLoadOlder: () -> Void = {}
     var onURL: (URL) -> Void = { _ in }
     var onAtBottomChanged: (Bool) -> Void = { _ in }
+    var onRetry: (UUID) -> Void = { _ in }
+    var onDiscard: (UUID) -> Void = { _ in }
     var previewBackgroundColor: UIColor = .systemBackground
 
     private var collectionView: UICollectionView!
@@ -115,9 +121,15 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
             case let .day(date):
                 QMSDayRow(date: date)
             case let .message(message):
-                QMSMessageRow(message: message) { [weak self] frame in
-                    self?.bubbleFrames[item.id] = frame
-                }
+                QMSMessageRow(
+                    message: message,
+                    onBubbleFrame: { [weak self] frame in
+                        self?.bubbleFrames[item.id] = frame
+                    },
+                    onRetry: { [weak self] in
+                        if let id = message.outgoingId { self?.onRetry(id) }
+                    }
+                )
             }
         }
         .environment(\.openURL, OpenURLAction { [weak self] url in
@@ -251,15 +263,32 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
               let id = dataSource.itemIdentifier(for: indexPath),
               case let .message(message) = items[id]?.kind else { return nil }
 
-        return UIContextMenuConfiguration(actionProvider: { _ in
-            UIMenu(children: [
-                UIAction(
-                    title: String(localized: "Copy", bundle: .module),
-                    image: UIImage(systemName: "doc.on.doc")
+        return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
+            var actions: [UIAction] = []
+            if message.status == .failed, let id = message.outgoingId {
+                actions.append(UIAction(
+                    title: String(localized: "Retry", bundle: .module),
+                    image: UIImage(systemName: "arrow.clockwise")
                 ) { _ in
-                    UIPasteboard.general.string = message.plainText
-                }
-            ])
+                    self?.onRetry(id)
+                })
+            }
+            actions.append(UIAction(
+                title: String(localized: "Copy", bundle: .module),
+                image: UIImage(systemName: "doc.on.doc")
+            ) { _ in
+                UIPasteboard.general.string = message.plainText
+            })
+            if message.status == .failed, let id = message.outgoingId {
+                actions.append(UIAction(
+                    title: String(localized: "Delete", bundle: .module),
+                    image: UIImage(systemName: "trash"),
+                    attributes: .destructive
+                ) { _ in
+                    self?.onDiscard(id)
+                })
+            }
+            return UIMenu(children: actions)
         })
     }
 

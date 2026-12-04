@@ -265,3 +265,137 @@ struct QMSDialogFileCacheTests {
         #expect(await cache.load(7) == nil)
     }
 }
+
+// MARK: - Outgoing
+
+@Suite("QMS store outgoing messages")
+struct QMSStoreOutgoingTests {
+    
+    private struct SendError: Error {}
+    
+    /// Server keeps sent messages, latest page returns all of them
+    private final class Server: @unchecked Sendable {
+        let messages = LockIsolated<[Int]>([1])
+        let failSend = LockIsolated(false)
+        let sent = LockIsolated<[String]>([])
+        
+        func load(_ id: Int) -> QMSChat {
+            chat(id: id, total: messages.value.count, messages: messages.value)
+        }
+        
+        func send(_ text: String) throws {
+            if failSend.value { throw SendError() }
+            sent.withValue { $0.append(text) }
+            messages.withValue { $0.append(($0.last ?? 0) + 1) }
+        }
+    }
+    
+    private func makeStore(_ server: Server, cache: QMSDialogCache = .inMemory) -> QMSStore {
+        QMSStore(
+            loadChat: { id, _, _ in server.load(id) },
+            sendMessage: { _, text, _ in try server.send(text) },
+            cache: cache
+        )
+    }
+    
+    @Test("Sent message is replaced by the real one after sync")
+    func sendSuccess() async throws {
+        let server = Server()
+        let store = makeStore(server)
+        try await store.sync(dialogId: 7)
+        
+        await store.send(dialogId: 7, text: "hello")
+        
+        let snapshot = try #require(await store.snapshot(dialogId: 7))
+        #expect(snapshot.outgoing.isEmpty)
+        #expect(snapshot.chat.messages.map(\.id) == [1, 2])
+        #expect(server.sent.value == ["hello"])
+    }
+    
+    @Test("Message is visible while sending")
+    func visibleWhileSending() async throws {
+        let server = Server()
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let store = QMSStore(
+            loadChat: { id, _, _ in server.load(id) },
+            sendMessage: { _, text, _ in
+                for await _ in gate { break }
+                try server.send(text)
+            },
+            cache: .inMemory
+        )
+        try await store.sync(dialogId: 7)
+        
+        let sending = Task { await store.send(dialogId: 7, text: "hello") }
+        var outgoing: [QMSOutgoingMessage] = []
+        while outgoing.isEmpty {
+            await Task.yield()
+            outgoing = await store.snapshot(dialogId: 7)?.outgoing ?? []
+        }
+        #expect(outgoing.map(\.state) == [.sending])
+        #expect(outgoing.map(\.text) == ["hello"])
+        
+        open.yield()
+        await sending.value
+        #expect(await store.snapshot(dialogId: 7)?.outgoing.isEmpty == true)
+    }
+    
+    @Test("Failed message stays, retry sends it, discard removes it")
+    func failureRetryDiscard() async throws {
+        let server = Server()
+        server.failSend.setValue(true)
+        let store = makeStore(server)
+        try await store.sync(dialogId: 7)
+        
+        let first = try #require(await store.send(dialogId: 7, text: "first"))
+        let second = try #require(await store.send(dialogId: 7, text: "second"))
+        #expect(await store.snapshot(dialogId: 7)?.outgoing.map(\.state) == [.failed, .failed])
+        
+        server.failSend.setValue(false)
+        await store.retry(dialogId: 7, messageId: first)
+        #expect(await store.snapshot(dialogId: 7)?.outgoing.map(\.id) == [second])
+        #expect(server.sent.value == ["first"])
+        
+        await store.discard(dialogId: 7, messageId: second)
+        #expect(await store.snapshot(dialogId: 7)?.outgoing.isEmpty == true)
+        #expect(server.sent.value == ["first"])
+    }
+    
+    @Test("Message interrupted by app termination comes back as failed")
+    func restoredAsFailed() async throws {
+        let cache = QMSDialogCache.inMemory
+        let interrupted = QMSOutgoingMessage(id: UUID(), text: "a", attachments: [], date: .now, state: .sending)
+        let accepted = QMSOutgoingMessage(id: UUID(), text: "b", attachments: [], date: .now, state: .sent)
+        await cache.save(QMSDialogSnapshot(
+            chat: chat(total: 1, messages: [1]),
+            hasMoreOlder: false,
+            outgoing: [interrupted, accepted]
+        ))
+        let store = makeStore(Server(), cache: cache)
+        
+        var iterator = await store.observe(dialogId: 7).makeAsyncIterator()
+        let snapshot = try #require(await iterator.next())
+        #expect(snapshot.outgoing.map(\.id) == [interrupted.id])
+        #expect(snapshot.outgoing.map(\.state) == [.failed])
+    }
+    
+    @Test("Attachments are sent with the message")
+    func attachments() async throws {
+        let ids = LockIsolated<[Int]>([])
+        let store = QMSStore(
+            loadChat: { id, _, _ in chat(id: id, total: 1, messages: [1]) },
+            sendMessage: { _, _, attachmentIds in ids.setValue(attachmentIds) },
+            cache: .inMemory
+        )
+        try await store.sync(dialogId: 7)
+        await store.send(dialogId: 7, text: "", attachments: [.init(id: 5, name: "a.jpg"), .init(id: 6, name: "b.zip")])
+        #expect(ids.value == [5, 6])
+    }
+    
+    @Test("Old cache without outgoing messages still loads")
+    func oldCacheFormat() throws {
+        let old = #"{"chat":{"id":7,"creationDate":0,"lastMessageDate":0,"name":"D","partnerId":1,"partnerName":"P","flag":0,"unknownId1":0,"totalCount":0,"unknownId2":0,"lastMessageId":0,"unreadCount":0,"messages":[]},"hasMoreOlder":false}"#
+        let snapshot = try JSONDecoder().decode(QMSDialogSnapshot.self, from: Data(old.utf8))
+        #expect(snapshot.outgoing.isEmpty)
+    }
+}

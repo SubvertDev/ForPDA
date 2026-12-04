@@ -14,6 +14,7 @@ import Models
 import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
+import UploadBoxFeature
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -42,12 +43,27 @@ public struct QMSFeature: Reducer, Sendable {
         /// Incremented to scroll the feed to the newest message
         var scrollToBottomRequest = 0
         
+        /// Messages sent from this device and not confirmed by the server yet
+        public var outgoing: [QMSOutgoingMessage] = []
+        
         var hasMoreOlderMessages = true
         var isLoadingMore = false
-        var isSending = false
         
         var draftText = ""
-        var draftSnapshot = ""
+        var upload = UploadBoxFeature.State.qms
+        var isAttachmentsShown = false
+        
+        var uploadedAttachments: [QMSOutgoingMessage.Attachment] {
+            upload.files.compactMap { file in
+                guard let id = file.serverId, file.uploadingError == nil else { return nil }
+                return QMSOutgoingMessage.Attachment(id: id, name: file.name)
+            }
+        }
+        
+        var canSend: Bool {
+            let hasText = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !upload.isAnyFileUploading && (hasText || !uploadedAttachments.isEmpty)
+        }
         
         public var title: String {
             if let chat {
@@ -76,6 +92,9 @@ public struct QMSFeature: Reducer, Sendable {
         public enum View {
             case onAppear
             case sendMessageButtonTapped
+            case attachButtonTapped
+            case retryMessageTapped(UUID)
+            case discardMessageTapped(UUID)
             case loadMoreTriggered
             case urlTapped(URL)
         }
@@ -87,8 +106,9 @@ public struct QMSFeature: Reducer, Sendable {
             case olderLoaded(Result<Void, any Error>)
             case snapshotUpdated(QMSDialogSnapshot)
             case itemsBuilt([QMSChatItem])
-            case messageSendError(any Error)
         }
+        
+        case upload(UploadBoxFeature.Action)
         
         case delegate(Delegate)
         public enum Delegate {
@@ -110,9 +130,13 @@ public struct QMSFeature: Reducer, Sendable {
     public var body: some Reducer<State, Action> {
         BindingReducer()
         
+        Scope(state: \.upload, action: \.upload) {
+            UploadBoxFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
-            case .alert, .delegate:
+            case .alert, .delegate, .upload:
                 return .none
                 
             case .view(.onAppear):
@@ -145,20 +169,32 @@ public struct QMSFeature: Reducer, Sendable {
                 ])
                 
             case .view(.sendMessageButtonTapped):
+                guard state.canSend else { return .none }
                 let text = state.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !state.isSending, !text.isEmpty else { return .none }
+                let attachments = state.uploadedAttachments
                 
-                state.draftSnapshot = state.draftText
+                // Message shows up in the feed right away, failures stay there with retry
                 state.draftText = ""
-                state.isSending = true
+                state.upload = .qms
+                state.isAttachmentsShown = false
                 state.scrollToBottomRequest += 1
                 
-                return .run { [chatId = state.chatId, message = text] send in
-                    try await qmsClient.sendMessage(chatId: chatId, message: message)
-                    // Don't rely on socket event, it may never come for the current chat
-                    await send(.internal(.sync))
-                } catch: { error, send in
-                    await send(.internal(.messageSendError(error)))
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.send(dialogId: chatId, text: text, attachments: attachments)
+                }
+                
+            case .view(.attachButtonTapped):
+                state.isAttachmentsShown.toggle()
+                return .none
+                
+            case let .view(.retryMessageTapped(id)):
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.retry(dialogId: chatId, messageId: id)
+                }
+                
+            case let .view(.discardMessageTapped(id)):
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.discard(dialogId: chatId, messageId: id)
                 }
                 
             case .view(.loadMoreTriggered):
@@ -171,13 +207,6 @@ public struct QMSFeature: Reducer, Sendable {
                         await send(.internal(.olderLoaded(result)))
                     }
                 )
-                
-            case let .internal(.messageSendError(error)):
-                state.isSending = false
-                state.draftText = state.draftSnapshot
-                state.alert = .somethingWentWrong
-                analyticsClient.capture(error)
-                return .none
                 
             case let .view(.urlTapped(url)):
                 guard url.absoluteString.contains("act=findpost"),
@@ -215,9 +244,6 @@ public struct QMSFeature: Reducer, Sendable {
                 }
                 
             case let .internal(.syncFinished(result)):
-                state.draftSnapshot = ""
-                state.isSending = false
-                
                 if case let .failure(error) = result {
                     analyticsClient.capture(error)
                     // Failed background refresh of a shown chat is not worth an alert
@@ -238,6 +264,7 @@ public struct QMSFeature: Reducer, Sendable {
             case let .internal(.snapshotUpdated(snapshot)):
                 state.chat = snapshot.chat
                 state.hasMoreOlderMessages = snapshot.hasMoreOlder
+                state.outgoing = snapshot.outgoing
                 return buildItems(state)
                 
             case let .internal(.itemsBuilt(items)):
@@ -261,10 +288,12 @@ public struct QMSFeature: Reducer, Sendable {
         guard let chat = state.chat else { return .none }
         return .run { [
             userId = state.userSession?.userId ?? 0,
-            isLoadingOlder = state.isLoadingMore
+            isLoadingOlder = state.isLoadingMore,
+            outgoing = state.outgoing
         ] send in
             let items = QMSChatItemsBuilder.build(
                 messages: chat.messages,
+                outgoing: outgoing,
                 chat: chat,
                 currentUserId: userId,
                 isLoadingOlder: isLoadingOlder,
@@ -273,5 +302,13 @@ public struct QMSFeature: Reducer, Sendable {
             await send(.internal(.itemsBuilt(items)))
         }
         .cancellable(id: CancelID.render, cancelInFlight: true)
+    }
+}
+
+private extension UploadBoxFeature.State {
+    static var qms: Self {
+        var state = UploadBoxFeature.State(type: .bbPanel)
+        state.isQms = true
+        return state
     }
 }

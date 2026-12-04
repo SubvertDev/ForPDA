@@ -5,6 +5,7 @@
 
 import Foundation
 import Models
+import QMSClient
 
 /// Row of the chat feed.
 public struct QMSChatItem: Identifiable, Equatable, Sendable {
@@ -25,7 +26,10 @@ public struct QMSChatItem: Identifiable, Equatable, Sendable {
     }
 
     static func message(_ message: QMSChatMessage) -> QMSChatItem {
-        QMSChatItem(id: "message-\(message.id)", kind: .message(message))
+        if let outgoingId = message.outgoingId {
+            return QMSChatItem(id: "outgoing-\(outgoingId.uuidString)", kind: .message(message))
+        }
+        return QMSChatItem(id: "message-\(message.id)", kind: .message(message))
     }
 }
 
@@ -33,11 +37,16 @@ public struct QMSChatMessage: Equatable, Sendable {
 
     public enum Status: Equatable, Sendable {
         case none
+        case sending
+        case failed
         case sent
         case read
     }
 
+    /// Server id, 0 for messages that are not confirmed yet
     public let id: Int
+    /// Local id of a message sent from this device and not confirmed by the server yet
+    public var outgoingId: UUID? = nil
     /// Rendered BB text, computed once per message text
     public let text: AttributedString
     public let date: Date
@@ -62,11 +71,12 @@ enum QMSChatItemsBuilder {
     ///   - render: converts raw message text to displayed text
     static func build(
         messages: [QMSMessage],
+        outgoing: [QMSOutgoingMessage] = [],
         chat: QMSChat,
         currentUserId: Int,
         isLoadingOlder: Bool,
         calendar: Calendar = .current,
-        render: (QMSMessage) -> AttributedString
+        render: (_ id: Int, _ text: String) -> AttributedString
     ) -> [QMSChatItem] {
         var items: [QMSChatItem] = []
         items.reserveCapacity(messages.count + 8)
@@ -77,9 +87,23 @@ enum QMSChatItemsBuilder {
         // Last `unreadCount` messages of the current user are not read by partner yet
         let unreadStart = max(messages.count - chat.unreadCount, 0)
 
-        for (index, message) in messages.enumerated() {
-            let previous = index > 0 ? messages[index - 1] : nil
-            let next = index + 1 < messages.count ? messages[index + 1] : nil
+        // Outgoing messages go last, as messages of the current user
+        struct Row {
+            let id: Int
+            let outgoing: QMSOutgoingMessage?
+            let senderId: Int
+            let date: Date
+            let text: String
+        }
+        let rows = messages.map {
+            Row(id: $0.id, outgoing: nil, senderId: $0.senderId, date: $0.date, text: $0.processedText)
+        } + outgoing.map {
+            Row(id: 0, outgoing: $0, senderId: currentUserId, date: $0.date, text: $0.processedText)
+        }
+
+        for (index, message) in rows.enumerated() {
+            let previous = index > 0 ? rows[index - 1] : nil
+            let next = index + 1 < rows.count ? rows[index + 1] : nil
 
             let isNewDay = previous.map { !calendar.isDate($0.date, inSameDayAs: message.date) } ?? true
             if isNewDay {
@@ -92,11 +116,18 @@ enum QMSChatItemsBuilder {
             } ?? true
 
             let isMine = message.senderId == currentUserId
-            let status: QMSChatMessage.Status = isMine ? (index >= unreadStart ? .sent : .read) : .none
+            let status: QMSChatMessage.Status
+            switch message.outgoing?.state {
+            case .sending: status = .sending
+            case .failed: status = .failed
+            case .sent: status = .sent
+            case nil: status = isMine ? (index >= unreadStart ? .sent : .read) : .none
+            }
 
             items.append(.message(QMSChatMessage(
                 id: message.id,
-                text: render(message),
+                outgoingId: message.outgoing?.id,
+                text: render(message.id, message.text),
                 date: message.date,
                 isMine: isMine,
                 status: status,
@@ -131,8 +162,8 @@ final class QMSMessageRenderer: @unchecked Sendable {
         self.renderText = renderText
     }
 
-    func render(_ message: QMSMessage) -> AttributedString {
-        let key = Key(id: message.id, text: message.processedText)
+    func render(id: Int, text: String) -> AttributedString {
+        let key = Key(id: id, text: text)
         if let cached = lock.withLock({ cache[key] }) {
             return cached
         }

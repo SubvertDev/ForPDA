@@ -5,6 +5,7 @@
 
 import Foundation
 import Models
+import QMSClient
 import Testing
 
 @testable import QMSFeature
@@ -36,14 +37,20 @@ struct QMSChatItemsBuilderTests {
         )
     }
 
-    private func build(_ messages: [QMSMessage], unread: Int = 0, isLoadingOlder: Bool = false) -> [QMSChatItem] {
+    private func build(
+        _ messages: [QMSMessage],
+        outgoing: [QMSOutgoingMessage] = [],
+        unread: Int = 0,
+        isLoadingOlder: Bool = false
+    ) -> [QMSChatItem] {
         QMSChatItemsBuilder.build(
             messages: messages,
+            outgoing: outgoing,
             chat: chat(messages, unread: unread),
             currentUserId: me,
             isLoadingOlder: isLoadingOlder,
             calendar: calendar,
-            render: { AttributedString($0.text) }
+            render: { _, text in AttributedString(text) }
         )
     }
 
@@ -95,6 +102,28 @@ struct QMSChatItemsBuilderTests {
         #expect(items.first?.id == QMSChatItem.loadingOlder.id)
     }
 
+    @Test("Outgoing messages go last with their state and join the own group")
+    func outgoing() {
+        let sending = QMSOutgoingMessage(
+            id: UUID(), text: "new", attachments: [], date: Date(timeIntervalSince1970: day1 + 10), state: .sending
+        )
+        let failed = QMSOutgoingMessage(
+            id: UUID(), text: "", attachments: [.init(id: 5, name: "a.jpg")],
+            date: Date(timeIntervalSince1970: day1 + 11), state: .failed
+        )
+        let items = build([message(1, from: me, at: day1 + 1)], outgoing: [sending, failed])
+
+        #expect(items.map(\.id) == [
+            "day-\(Int(day1))", "message-1",
+            "outgoing-\(sending.id.uuidString)", "outgoing-\(failed.id.uuidString)",
+        ])
+        let result = messages(in: items)
+        #expect(result.map(\.status) == [.read, .sending, .failed])
+        #expect(result.map(\.outgoingId) == [nil, sending.id, failed.id])
+        #expect(result.map(\.isLastInGroup) == [false, false, true])
+        #expect(result.last?.plainText == "[attachment=a.jpg,5]")
+    }
+
     @Test("Empty dialog has no rows")
     func empty() {
         #expect(build([]).isEmpty)
@@ -114,11 +143,11 @@ struct QMSMessageRendererTests {
         let original = QMSMessage(id: 1, senderId: 1, date: .now, text: "a", attachments: [])
         let edited = QMSMessage(id: 1, senderId: 1, date: .now, text: "b", attachments: [])
 
-        _ = renderer.render(original)
-        _ = renderer.render(original)
+        _ = renderer.render(id: original.id, text: original.text)
+        _ = renderer.render(id: original.id, text: original.text)
         #expect(renders == 1)
 
-        #expect(String(renderer.render(edited).characters) == "b")
+        #expect(String(renderer.render(id: edited.id, text: edited.text).characters) == "b")
         #expect(renders == 2)
     }
 
@@ -129,7 +158,7 @@ struct QMSMessageRendererTests {
             text.link = URL(string: "https://4pda.to")
             return text
         }
-        let rendered = renderer.render(QMSMessage(id: 1, senderId: 1, date: .now, text: "", attachments: []))
+        let rendered = renderer.render(id: 1, text: "")
         #expect(rendered.runs.first?.underlineStyle == .single)
     }
 }

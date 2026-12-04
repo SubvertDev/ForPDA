@@ -529,6 +529,7 @@ let project = Project(
                     .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
+                    .Internal.UploadBoxFeature,
                     .SPM.NukeUI,
                     .SPM.SFSafeSymbols,
                     .SPM.SkeletonUI,
