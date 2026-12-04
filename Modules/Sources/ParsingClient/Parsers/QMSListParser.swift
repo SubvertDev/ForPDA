@@ -10,88 +10,107 @@ import Models
 
 public struct QMSUserParser {
     public static func parse(from string: String) throws -> QMSUser {
-        let users = try QMSListParser.parseUserRows(from: string)
-        guard let user = users.first else {
+        let response = try JSONDecoder.decodeResponse(QMSUsersResponse.self, from: string)
+        guard let user = response.users.first else {
             throw ParsingError.failedToCastFields
         }
-        return try QMSListParser.parseUser(user, decodeName: false)
+        return user.makeUser(decodeName: false)
     }
 }
 
 public struct QMSListParser {
     public static func parse(from string: String) throws -> QMSList {
-        let rows = try parseUserRows(from: string)
-        let users = try rows.map { try parseUser($0, decodeName: true) }
-        return QMSList(users: users)
+        let response = try JSONDecoder.decodeResponse(QMSUsersResponse.self, from: string)
+        return QMSList(users: response.users.map { $0.makeUser(decodeName: true) })
+    }
+}
+
+/**
+ Dialogs list or single user info response
+ 0. response header
+ 1. response header
+ 2. users, see `QMSUserResponse`
+ */
+struct QMSUsersResponse: Decodable {
+    let users: [QMSUserResponse]
+
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        try container.skip(2)
+        users = try container.decode([QMSUserResponse].self)
+    }
+}
+
+/**
+ Dialog partner
+ 0. user id
+ 1. name
+ 2. flag
+ 3. avatar url, can be null
+ 4. last seen online date
+ 5. last message date
+ 6. unread messages count
+ 7. dialogs, see `QMSChatInfoResponse`
+ */
+struct QMSUserResponse: Decodable {
+    let userId: Int
+    let name: String
+    let flag: Int
+    let avatarUrl: URL?
+    let lastSeenOnline: Date
+    let lastMessageDate: Date
+    let unreadCount: Int
+    let chats: [QMSChatInfo]
+
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        userId = try container.decode(Int.self)
+        name = try container.decode(String.self)
+        flag = try container.decode(Int.self)
+        avatarUrl = try container.decodeURL()
+        lastSeenOnline = try container.decodeDate()
+        lastMessageDate = try container.decodeDate()
+        unreadCount = try container.decode(Int.self)
+        chats = try container.decode([QMSChatInfoResponse].self).map(\.chat)
     }
 
-    fileprivate static func parseUserRows(from string: String) throws -> [[Any]] {
-        guard let data = string.data(using: .utf8) else {
-            throw ParsingError.failedToCreateDataFromString
-        }
-
-        let json: Any
-        do {
-            json = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw ParsingError.failedToSerializeData(error)
-        }
-
-        guard let array = json as? [Any] else {
-            throw ParsingError.failedToCastDataToAny
-        }
-        guard let users = array[safe: 2] as? [[Any]] else {
-            throw ParsingError.failedToCastFields
-        }
-        return users
-    }
-
-    fileprivate static func parseUser(_ user: [Any], decodeName: Bool) throws -> QMSUser {
-        guard let userId = user[safe: 0] as? Int,
-              let name = user[safe: 1] as? String,
-              let flag = user[safe: 2] as? Int,
-              let avatar = user[safe: 3],
-              avatar is String || avatar is NSNull,
-              let lastSeenOnline = user[safe: 4] as? TimeInterval,
-              let lastMessageDate = user[safe: 5] as? TimeInterval,
-              let unreadCount = user[safe: 6] as? Int,
-              let chats = user[safe: 7] as? [[Any]] else {
-            throw ParsingError.failedToCastFields
-        }
-
-        return QMSUser(
+    func makeUser(decodeName: Bool) -> QMSUser {
+        QMSUser(
             userId: userId,
             name: decodeName ? name.convertCodes() : name,
             flag: flag,
-            avatarUrl: (avatar as? String).flatMap { URL(string: $0) },
-            lastSeenOnline: Date(timeIntervalSince1970: lastSeenOnline),
-            lastMessageDate: Date(timeIntervalSince1970: lastMessageDate),
+            avatarUrl: avatarUrl,
+            lastSeenOnline: lastSeenOnline,
+            lastMessageDate: lastMessageDate,
             unreadCount: unreadCount,
-            chats: try parseChats(chats)
+            chats: chats
         )
     }
+}
 
-    public static func parseChats(_ array: [[Any]]) throws -> [QMSChatInfo] {
-        return try array.map { chat in
-            guard let id = chat[safe: 0] as? Int,
-                  let creationDate = chat[safe: 1] as? TimeInterval,
-                  let lastMessageDate = chat[safe: 2] as? TimeInterval,
-                  let name = chat[safe: 3] as? String,
-                  let totalCount = chat[safe: 4] as? Int,
-                  let unreadCount = chat[safe: 5] as? Int,
-                  let lastMessageId = chat[safe: 6] as? Int else {
-                throw ParsingError.failedToCastFields
-            }
+/**
+ Dialog in list
+ 0. dialog id
+ 1. creation date
+ 2. last message date
+ 3. name
+ 4. total messages count
+ 5. unread messages count
+ 6. last message id
+ */
+struct QMSChatInfoResponse: Decodable {
+    let chat: QMSChatInfo
 
-            return QMSChatInfo(
-                id: id,
-                creationDate: Date(timeIntervalSince1970: creationDate),
-                lastMessageDate: Date(timeIntervalSince1970: lastMessageDate),
-                name: name,
-                totalCount: totalCount,
-                unreadCount: unreadCount,
-                lastMessageId: lastMessageId
-            )
-        }
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        chat = QMSChatInfo(
+            id: try container.decode(Int.self),
+            creationDate: try container.decodeDate(),
+            lastMessageDate: try container.decodeDate(),
+            name: try container.decode(String.self),
+            totalCount: try container.decode(Int.self),
+            unreadCount: try container.decode(Int.self),
+            lastMessageId: try container.decode(Int.self)
+        )
     }
 }

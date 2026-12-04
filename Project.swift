@@ -934,6 +934,25 @@ let project = Project(
                     defaultSettings: .recommended
                 )
             ),
+
+            .target(
+                name: "ParsingClientTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".ParsingClient.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/ParsingClientTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.ParsingClient,
+                    .SPM.CustomDump,
+                ],
+                settings: .settings(
+                    base: .targetSettings,
+                    defaultSettings: .recommended
+                )
+            ),
         
 //            .target(
 //                name: "ForPDATests",
