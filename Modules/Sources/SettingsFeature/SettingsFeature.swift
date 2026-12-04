@@ -9,6 +9,7 @@ import UIKit
 import ComposableArchitecture
 import PasteboardClient
 import CacheClient
+import QMSClient
 import TCAExtensions
 import PersistenceKeys
 import Models
@@ -121,6 +122,7 @@ public struct SettingsFeature: Reducer, Sendable {
     @Dependency(\.pasteboardClient) var pasteboardClient
     @Dependency(\.analyticsClient) var analyticsClient
     @Dependency(\.cacheClient) var cacheClient
+    @Dependency(\.qmsStore) var qmsStore
     @Dependency(\.openURL) var openURL
     
     // MARK: - Body
@@ -183,6 +185,7 @@ public struct SettingsFeature: Reducer, Sendable {
                 return .run { send in
                     do {
                         try await cacheClient.removeAll()
+                        await qmsStore.removeAll()
                     } catch {
                         await send(._somethingWentWrong(error))
                     }

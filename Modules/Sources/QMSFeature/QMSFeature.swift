@@ -21,13 +21,9 @@ public struct QMSFeature: Reducer, Sendable {
     
     public init() {}
     
-    let defaultOffset = -30
-    
-    // MARK: - Enums
-    
-    public enum LoadKind {
-        case latest // initial/refresh
-        case older  // pagination
+    private enum CancelID: Hashable {
+        case observe
+        case triggers
     }
     
     // MARK: - State
@@ -83,8 +79,10 @@ public struct QMSFeature: Reducer, Sendable {
         
         case `internal`(Internal)
         public enum Internal {
-            case loadChat
-            case chatLoaded(Result<QMSChat, any Error>, LoadKind)
+            case sync
+            case syncFinished(Result<Void, any Error>)
+            case olderLoaded(Result<Void, any Error>)
+            case snapshotUpdated(QMSDialogSnapshot)
             case messageSendError(any Error)
         }
         
@@ -98,6 +96,7 @@ public struct QMSFeature: Reducer, Sendable {
     // MARK: - Dependencies
     
     @Dependency(\.qmsClient) private var qmsClient
+    @Dependency(\.qmsStore) private var qmsStore
     @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.notificationCenter) private var notificationCenter
     @Dependency(\.notificationsClient) private var notificationsClient
@@ -113,20 +112,32 @@ public struct QMSFeature: Reducer, Sendable {
                 return .none
                 
             case .view(.onAppear):
+                // onAppear fires again when returning from pushed screens, so long-running effects are restarted, not duplicated
                 return .merge([
-                    .send(.internal(.loadChat)),
-                    .run { send in
-                        for await _ in notificationCenter.notifications(named: .sceneBecomeActive) {
-                            await send(.internal(.loadChat))
-                        }
-                    },
-                    .run { [chatId = state.chatId] send in
-                        for await notification in notificationsClient.eventPublisher().values {
-                            if case let .qms(id) = notification, chatId == id {
-                                await send(.internal(.loadChat))
-                            }
+                    .run { [id = state.chatId] send in
+                        for await snapshot in await qmsStore.observe(dialogId: id) {
+                            await send(.internal(.snapshotUpdated(snapshot)))
                         }
                     }
+                    .cancellable(id: CancelID.observe, cancelInFlight: true),
+                    
+                    .send(.internal(.sync)),
+                    
+                    .merge(
+                        .run { send in
+                            for await _ in notificationCenter.notifications(named: .sceneBecomeActive) {
+                                await send(.internal(.sync))
+                            }
+                        },
+                        .run { [chatId = state.chatId] send in
+                            for await notification in notificationsClient.eventPublisher().values {
+                                if case let .qms(id) = notification, chatId == id {
+                                    await send(.internal(.sync))
+                                }
+                            }
+                        }
+                    )
+                    .cancellable(id: CancelID.triggers, cancelInFlight: true)
                 ])
                 
             case let .view(.sendMessageButtonTapped(draftMessage)):
@@ -139,20 +150,17 @@ public struct QMSFeature: Reducer, Sendable {
                 return .run { [chatId = state.chatId, message = draftMessage.text] send in
                     try await qmsClient.sendMessage(chatId: chatId, message: message)
                     // Don't rely on socket event, it may never come for the current chat
-                    await send(.internal(.loadChat))
+                    await send(.internal(.sync))
                 } catch: { error, send in
                     await send(.internal(.messageSendError(error)))
                 }
                 
             case .view(.loadMoreTriggered):
-                guard !state.isLoadingMore else { return .none }
-                guard state.hasMoreOlderMessages else { return .none }
-                guard (state.chat?.totalCount ?? defaultOffset) > abs(defaultOffset) else { return .none }
+                guard !state.isLoadingMore, state.hasMoreOlderMessages else { return .none }
                 state.isLoadingMore = true
-                return .run { [id = state.chatId, chat = state.chat] send in
-                    let lastMessageId = chat?.messages.first?.id ?? 0
-                    let result = await Result { try await qmsClient.loadChat(id, lastMessageId, defaultOffset) }
-                    await send(.internal(.chatLoaded(result, .older)))
+                return .run { [id = state.chatId] send in
+                    let result = await Result { try await qmsStore.loadOlder(dialogId: id) }
+                    await send(.internal(.olderLoaded(result)))
                 }
                 
             case let .internal(.messageSendError(error)):
@@ -186,56 +194,47 @@ public struct QMSFeature: Reducer, Sendable {
                     await send(.delegate(.handleUrl(url)))
                 }
                 
-            case .internal(.loadChat):
+            case .internal(.sync):
                 return .run { [id = state.chatId] send in
-                    let result = await Result { try await qmsClient.loadChat(id, 0, defaultOffset) }
-                    await send(.internal(.chatLoaded(result, .latest)))
+                    let result = await Result { try await qmsStore.sync(dialogId: id) }
+                    await send(.internal(.syncFinished(result)))
+                    
+                    // Chat is not marked as read if it failed to load
+                    guard case .success = result, let snapshot = await qmsStore.snapshot(dialogId: id) else { return }
+                    await notificationsClient.removeNotifications(ids: [id])
+                    await send(.delegate(.fullyRead(snapshot.chat.partnerId)))
                 }
                 
-            case let .internal(.chatLoaded(result, loadKind)):
+            case let .internal(.syncFinished(result)):
                 state.draftSnapshot = ""
                 state.isSending = false
-                state.isLoadingMore = false
                 
-                switch result {
-                case let .success(chat):
-                    let existingRemote = state.chat?.messages ?? []
-                    let mergeResult = mergeRemoteMessages(
-                        existing: existingRemote,
-                        incoming: chat.messages,
-                        loadKind: loadKind
-                    )
-                    
-                    var mergedChat = chat
-                    mergedChat.messages = mergeResult.messages
-                    
-                    state.messages = makeLocalMessages(
-                        from: mergeResult.messages,
-                        chat: mergedChat,
-                        currentUserId: state.userSession?.userId ?? 0
-                    )
-                    state.chat = mergedChat
-                    
-                    if mergeResult.messages.count >= chat.totalCount {
-                        state.hasMoreOlderMessages = false
-                    } else if loadKind == .older, mergeResult.uniqueIncomingCount == 0 {
-                        state.hasMoreOlderMessages = false
-                    } else {
-                        state.hasMoreOlderMessages = true
-                    }
-                    
-                case let .failure(error):
+                if case let .failure(error) = result {
                     analyticsClient.capture(error)
-                    state.alert = .somethingWentWrong
+                    // Failed background refresh of a shown chat is not worth an alert
+                    if state.chat == nil {
+                        state.alert = .somethingWentWrong
+                    }
                 }
-                
                 analyticsClient.reportFullyDisplayed()
-                // Chat is not marked as read if it failed to load
-                guard case let .success(chat) = result else { return .none }
-                return .run { [chatId = chat.id, userId = chat.partnerId] send in
-                    await notificationsClient.removeNotifications(ids: [chatId])
-                    await send(.delegate(.fullyRead(userId)))
+                return .none
+                
+            case let .internal(.olderLoaded(result)):
+                state.isLoadingMore = false
+                if case let .failure(error) = result {
+                    analyticsClient.capture(error)
                 }
+                return .none
+                
+            case let .internal(.snapshotUpdated(snapshot)):
+                state.chat = snapshot.chat
+                state.hasMoreOlderMessages = snapshot.hasMoreOlder
+                state.messages = makeLocalMessages(
+                    from: snapshot.chat.messages,
+                    chat: snapshot.chat,
+                    currentUserId: state.userSession?.userId ?? 0
+                )
+                return .none
                 
             case .binding:
                 return .none
@@ -248,41 +247,6 @@ public struct QMSFeature: Reducer, Sendable {
     }
     
     // MARK: - Shared Logic
-    
-    private struct RemoteMergeResult {
-        let messages: [QMSMessage]
-        let uniqueIncomingCount: Int
-    }
-    
-    private func mergeRemoteMessages(
-        existing: [QMSMessage],
-        incoming: [QMSMessage],
-        loadKind _: LoadKind
-    ) -> RemoteMergeResult {
-        let existingIds = Set(existing.map(\.id))
-        var seenIncomingIds = Set<Int>()
-        var uniqueIncomingCount = 0
-        
-        for message in incoming {
-            if !existingIds.contains(message.id), seenIncomingIds.insert(message.id).inserted {
-                uniqueIncomingCount += 1
-            }
-        }
-        
-        var messagesById = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
-        for message in incoming {
-            messagesById[message.id] = message
-        }
-        
-        let mergedMessages = messagesById.values.sorted {
-            if $0.date == $1.date {
-                return $0.id < $1.id
-            }
-            return $0.date < $1.date
-        }
-        
-        return RemoteMergeResult(messages: mergedMessages, uniqueIncomingCount: uniqueIncomingCount)
-    }
     
     private func makeLocalMessages(
         from remoteMessages: [QMSMessage],
