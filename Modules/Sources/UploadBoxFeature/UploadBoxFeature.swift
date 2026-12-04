@@ -61,6 +61,8 @@ public struct UploadBoxFeature: Reducer, Sendable {
         @Presents public var destination: Destination.State?
         
         let type: UploadBoxType
+        /// Files for private messages are uploaded to a separate QMS storage
+        public var isQms = false
         public var allowedExtensions: [String]
         public var files: [UploadBoxFile]
         
@@ -337,7 +339,7 @@ public struct UploadBoxFeature: Reducer, Sendable {
             case let .internal(.uploadFile(file, url)):
                 state.isAnyFileUploading = true
                 
-                return .run(priority: .userInitiated, name: file.name) { send in
+                return .run(priority: .userInitiated, name: file.name) { [isQms = state.isQms] send in
                     if file.type == .file {
                         guard url.startAccessingSecurityScopedResource() else {
                             await send(.view(.fileUploadCanceled(file.id, .noAccessToSSR)))
@@ -358,7 +360,7 @@ public struct UploadBoxFeature: Reducer, Sendable {
                         return
                     }
                     
-                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: false)
+                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: isQms)
                     
                     await send(.delegate(.someFileUploading))
                     

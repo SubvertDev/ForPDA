@@ -44,7 +44,7 @@ public struct QMSChatParser {
                 senderId: message[1] as! Int,
                 date: Date(timeIntervalSince1970: message[2] as! TimeInterval),
                 text: message[3] as! String,
-                attachments: try! AttachmentParser.parseAttachment(message[4] as! [[Any]])
+                attachments: (try? AttachmentParser.parseAttachment(message[4] as? [[Any]] ?? [])) ?? []
             )
         }
     }

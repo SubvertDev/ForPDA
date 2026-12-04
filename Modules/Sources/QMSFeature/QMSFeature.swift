@@ -15,6 +15,9 @@ import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
 import ExyteChat
+import BBPanelFeature
+import SharedUI
+import TopicBuilder
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -41,7 +44,17 @@ public struct QMSFeature: Reducer, Sendable {
         
         public let chatId: Int
         public var chat: QMSChat?
-        public var messages: [Message] = []
+        public var messages: [ExyteChat.Message] = []
+        
+        /// BB-code trees for each message, keyed by message id
+        var nodes: [String: [UITopicType]] = [:]
+        /// Non-image attachments for each message, keyed by message id
+        var files: [String: [Models.Attachment]] = [:]
+        
+        var bbPanel = BBPanelFeature.State(for: .qms, supportsUpload: true)
+        var textRange: NSRange?
+        var isInputFocused = false
+        var isBBPanelShown = false
         
         var hasMoreOlderMessages = true
         var isLoadingMore = false
@@ -49,6 +62,15 @@ public struct QMSFeature: Reducer, Sendable {
         
         var draftText = ""
         var draftSnapshot = ""
+        
+        var attachmentIds: [Int] {
+            bbPanel.existsFiles.compactMap(\.serverId)
+        }
+        
+        var canSend: Bool {
+            let hasText = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !isSending && !bbPanel.isUploading && (hasText || !attachmentIds.isEmpty)
+        }
         
         public var title: String {
             if let chat {
@@ -67,6 +89,7 @@ public struct QMSFeature: Reducer, Sendable {
     
     public enum Action: BindableAction, ViewAction {
         case binding(BindingAction<State>)
+        case bbPanel(BBPanelFeature.Action)
         
         case alert(PresentationAction<Alert>)
         public enum Alert {
@@ -76,7 +99,8 @@ public struct QMSFeature: Reducer, Sendable {
         case view(View)
         public enum View {
             case onAppear
-            case sendMessageButtonTapped(DraftMessage)
+            case sendMessageButtonTapped
+            case bbPanelButtonTapped
             case loadMoreTriggered
             case urlTapped(URL)
         }
@@ -85,6 +109,7 @@ public struct QMSFeature: Reducer, Sendable {
         public enum Internal {
             case loadChat
             case chatLoaded(Result<QMSChat, any Error>, LoadKind)
+            case messageSent
             case messageSendError(any Error)
         }
         
@@ -107,9 +132,25 @@ public struct QMSFeature: Reducer, Sendable {
     public var body: some Reducer<State, Action> {
         BindingReducer()
         
+        Scope(\.bbPanel, action: \.bbPanel) {
+            BBPanelFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
             case .alert, .delegate:
+                return .none
+                
+            case .view(.bbPanelButtonTapped):
+                state.isBBPanelShown.toggle()
+                return .none
+                
+            case let .bbPanel(.delegate(.tagTapped(tag))):
+                insertTag(tag, state: &state)
+                state.isInputFocused = true
+                return .none
+                
+            case .bbPanel:
                 return .none
                 
             case .view(.onAppear):
@@ -129,18 +170,30 @@ public struct QMSFeature: Reducer, Sendable {
                     }
                 ])
                 
-            case let .view(.sendMessageButtonTapped(draftMessage)):
-                guard !state.isSending, !draftMessage.text.isEmpty else { return .none }
+            case .view(.sendMessageButtonTapped):
+                guard state.canSend else { return .none }
                 
+                let message = state.draftText
                 state.draftText = ""
-                state.draftSnapshot = draftMessage.text
+                state.textRange = nil
+                state.draftSnapshot = message
                 state.isSending = true
                 
-                return .run { [chatId = state.chatId, message = draftMessage.text] send in
-                    try await qmsClient.sendMessage(chatId: chatId, message: message)
+                return .run { [chatId = state.chatId, attachments = state.attachmentIds] send in
+                    try await qmsClient.sendMessage(chatId: chatId, message: message, attachments: attachments)
+                    await send(.internal(.messageSent))
                 } catch: { error, send in
                     await send(.internal(.messageSendError(error)))
                 }
+                
+            case .internal(.messageSent):
+                // Fresh panel drops already sent files from the upload box
+                state.bbPanel = BBPanelFeature.State(for: .qms, supportsUpload: true)
+                state.isBBPanelShown = false
+                return .merge(
+                    .send(.bbPanel(.view(.onAppear))),
+                    .send(.internal(.loadChat))
+                )
                 
             case .view(.loadMoreTriggered):
                 guard !state.isLoadingMore else { return .none }
@@ -206,6 +259,19 @@ public struct QMSFeature: Reducer, Sendable {
                     
                     var mergedChat = chat
                     mergedChat.messages = mergeResult.messages
+                    
+                    for message in mergeResult.messages {
+                        let id = String(message.id)
+                        guard state.nodes[id] == nil else { continue }
+                        // Attachments not referenced in text are shown separately as images/files,
+                        // so builder gets only inline ones (otherwise it adds an extra spoiler with them)
+                        let inline = message.inlineAttachmentIds
+                        let inlineAttachments = message.attachments.filter { inline.contains($0.id) }
+                        state.nodes[id] = message.text.isEmpty
+                            ? []
+                            : TopicNodeBuilder(text: message.text, attachments: inlineAttachments).build()
+                        state.files[id] = message.attachments.filter { $0.type == .file && !inline.contains($0.id) }
+                    }
                     
                     state.messages = makeLocalMessages(
                         from: mergeResult.messages,
@@ -285,7 +351,7 @@ public struct QMSFeature: Reducer, Sendable {
         from remoteMessages: [QMSMessage],
         chat: QMSChat,
         currentUserId: Int
-    ) -> [Message] {
+    ) -> [ExyteChat.Message] {
         var localMessages = remoteMessages.map { remoteMessage in
             let isCurrentUser = currentUserId == remoteMessage.senderId
             let user = User(
@@ -295,12 +361,27 @@ public struct QMSFeature: Reducer, Sendable {
                 isCurrentUser: isCurrentUser
             )
             
-            return Message(
+            // Images go to the chat's own media grid with fullscreen viewer
+            let inline = remoteMessage.inlineAttachmentIds
+            let images: [ExyteChat.Attachment] = remoteMessage.attachments.compactMap { attachment in
+                guard attachment.type == .image,
+                      !inline.contains(attachment.id),
+                      let metadata = attachment.metadata else { return nil }
+                return ExyteChat.Attachment(
+                    id: String(attachment.id),
+                    thumbnail: metadata.url,
+                    full: metadata.fullUrl ?? metadata.url,
+                    type: .image
+                )
+            }
+            
+            return ExyteChat.Message(
                 id: String(remoteMessage.id),
                 user: user,
                 status: .none,
                 createdAt: remoteMessage.date,
-                text: remoteMessage.processedText
+                text: remoteMessage.text,
+                attachments: images
             )
         }
         
@@ -316,4 +397,42 @@ public struct QMSFeature: Reducer, Sendable {
         
         return localMessages
     }
+
+    // MARK: - BB Tags
+    
+    private func insertTag(_ tag: (String, String), state: inout State) {
+        if let nsRange = state.textRange,
+           let range = Range(nsRange, in: state.draftText),
+           !state.draftText.isEmpty {
+            if range.isEmpty {
+                let location = nsRange.location + tag.0.utf16.count
+                state.draftText.insert(contentsOf: "\(tag.0)\(tag.1)", at: range.lowerBound)
+                state.textRange = NSRange(location: location, length: 0)
+            } else {
+                // Wrap selected text into the tag
+                state.draftText.insert(contentsOf: tag.1, at: range.upperBound)
+                state.draftText.insert(contentsOf: tag.0, at: range.lowerBound)
+                state.textRange = NSRange(location: nsRange.location + tag.0.utf16.count, length: nsRange.length)
+            }
+        } else {
+            state.draftText += "\(tag.0)\(tag.1)"
+            state.textRange = NSRange(location: state.draftText.utf16.count - tag.1.utf16.count, length: 0)
+        }
     }
+}
+
+// MARK: - Helpers
+
+private extension QMSMessage {
+    /// Ids of attachments that are already referenced in text via `[attachment="id:name"]`
+    var inlineAttachmentIds: Set<Int> {
+        guard text.contains("attachment") else { return [] }
+        let regex = try? NSRegularExpression(pattern: #"\[attachment=(?:"|&quot;)?(\d+)"#, options: .caseInsensitive)
+        let range = NSRange(text.startIndex..., in: text)
+        let ids = regex?.matches(in: text, range: range).compactMap { match -> Int? in
+            guard let idRange = Range(match.range(at: 1), in: text) else { return nil }
+            return Int(text[idRange])
+        } ?? []
+        return Set(ids)
+    }
+}

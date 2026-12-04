@@ -17,13 +17,13 @@ extension QMSFeature {
         @Dependency(\.analyticsClient) var analytics
         
         var body: some Reducer<State, Action> {
-            Reduce<State, Action> { _, action in
+            Reduce<State, Action> { state, action in
                 switch action {
-                case .view(.onAppear), .internal, .delegate, .binding, .alert:
+                case .view(.onAppear), .view(.bbPanelButtonTapped), .internal, .delegate, .binding, .alert, .bbPanel:
                     break
                     
-                case let .view(.sendMessageButtonTapped(draft)):
-                    analytics.log(QMSEvent.sendMessageTapped(isEmpty: draft.text.isEmpty))
+                case .view(.sendMessageButtonTapped):
+                    analytics.log(QMSEvent.sendMessageTapped(isEmpty: state.draftText.isEmpty))
                     
                 case .view(.loadMoreTriggered):
                     analytics.log(QMSEvent.loadMoreTriggered)
