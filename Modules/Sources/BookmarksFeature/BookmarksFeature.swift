@@ -74,13 +74,15 @@ public struct BookmarksFeature: Reducer, Sendable {
         public var nameInput = ""
         public var isLoading = true
         public var isRefreshing = false
+        /// Shown instead of the list when bookmarks failed to load and there is nothing to show
+        public var hasError = false
 
         public var isUserAuthorized: Bool {
             return userSession != nil
         }
 
         public var shouldShowEmptyState: Bool {
-            return !isLoading && bookmarks.isEmpty
+            return !isLoading && !hasError && bookmarks.isEmpty
         }
 
         /// Folders (with full path) the bookmark can be moved to
@@ -118,11 +120,15 @@ public struct BookmarksFeature: Reducer, Sendable {
         public init(
             folderId: Int = 0,
             folderName: String? = nil,
-            bookmarks: [Bookmark] = []
+            bookmarks: [Bookmark] = [],
+            isLoading: Bool = true,
+            hasError: Bool = false
         ) {
             self.folderId = folderId
             self.folderName = folderName
             self.bookmarks = bookmarks
+            self.isLoading = isLoading
+            self.hasError = hasError
         }
     }
 
@@ -136,6 +142,7 @@ public struct BookmarksFeature: Reducer, Sendable {
         public enum View {
             case onFirstAppear
             case onRefresh
+            case retryButtonTapped
             case bookmarkTapped(Bookmark)
             case contextMenu(ContextMenuAction, Bookmark)
             case createFolderButtonTapped
@@ -147,6 +154,7 @@ public struct BookmarksFeature: Reducer, Sendable {
         case `internal`(Internal)
         public enum Internal {
             case loadBookmarks
+            case userSessionChanged(isAuthorized: Bool)
             case bookmarksResponse(Result<[Bookmark], any Error>)
             case modifyResponse(Bool, success: LocalizedStringResource)
         }
@@ -228,19 +236,42 @@ public struct BookmarksFeature: Reducer, Sendable {
                 }
 
             case .view(.onFirstAppear):
-                guard state.isUserAuthorized else {
-                    state.isLoading = false
-                    analyticsClient.reportFullyDisplayed()
-                    return .none
-                }
-                return .merge(
-                    .send(.internal(.loadBookmarks)),
+                let sessionPublisher = state.$userSession.publisher
+                let observers: Effect<Action> = .merge(
+                    // Reload after login and clear after logout
+                    .publisher {
+                        sessionPublisher
+                            .dropFirst()
+                            .map { $0 != nil }
+                            .removeDuplicates()
+                            .map { Action.internal(.userSessionChanged(isAuthorized: $0)) }
+                    },
                     .run { send in
                         for await _ in notificationCenter.notifications(named: .bookmarksUpdated) {
                             await send(.internal(.loadBookmarks))
                         }
                     }
                 )
+                guard state.isUserAuthorized else {
+                    state.isLoading = false
+                    analyticsClient.reportFullyDisplayed()
+                    return observers
+                }
+                return .merge(.send(.internal(.loadBookmarks)), observers)
+
+            case let .internal(.userSessionChanged(isAuthorized)):
+                state.hasError = false
+                state.bookmarks = []
+                state.allFolders = []
+                guard isAuthorized else {
+                    state.isLoading = false
+                    return .none
+                }
+                return .send(.internal(.loadBookmarks))
+
+            case .view(.retryButtonTapped):
+                state.hasError = false
+                return .send(.internal(.loadBookmarks))
 
             case .view(.onRefresh):
                 guard state.isUserAuthorized, !state.isLoading else { return .none }
@@ -291,6 +322,7 @@ public struct BookmarksFeature: Reducer, Sendable {
                 }
 
             case .internal(.loadBookmarks):
+                guard state.isUserAuthorized else { return .none }
                 if !state.isRefreshing && state.bookmarks.isEmpty {
                     state.isLoading = true
                 }
@@ -310,6 +342,7 @@ public struct BookmarksFeature: Reducer, Sendable {
                     }
                 state.isLoading = false
                 state.isRefreshing = false
+                state.hasError = false
                 analyticsClient.reportFullyDisplayed()
                 return .none
 
@@ -318,6 +351,11 @@ public struct BookmarksFeature: Reducer, Sendable {
                 state.isRefreshing = false
                 analyticsClient.capture(error)
                 analyticsClient.reportFullyDisplayed()
+                // Nothing to show - full screen error with retry, otherwise keep stale list and show toast
+                guard !state.bookmarks.isEmpty else {
+                    state.hasError = true
+                    return .none
+                }
                 return .run { _ in
                     await toastClient.showToast(.whoopsSomethingWentWrong)
                 }

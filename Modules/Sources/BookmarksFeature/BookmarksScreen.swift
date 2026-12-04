@@ -35,15 +35,24 @@ public struct BookmarksScreen: View {
                     .ignoresSafeArea()
 
                 if !store.isUserAuthorized {
-                    EmptyState(
+                    GenericView(
+                        systemSymbol: .bookmark,
                         title: LocalizedStringResource("Log in to see bookmarks", bundle: .module),
-                        subtitle: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
+                        description: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
                     )
+                    .padding(.horizontal, 55)
+                } else if store.hasError {
+                    GenericView.GenericError {
+                        send(.retryButtonTapped)
+                    }
+                    .padding(.horizontal, 55)
                 } else if store.shouldShowEmptyState {
-                    EmptyState(
+                    GenericView(
+                        systemSymbol: .bookmark,
                         title: LocalizedStringResource("No bookmarks", bundle: .module),
-                        subtitle: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
+                        description: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
                     )
+                    .padding(.horizontal, 55)
                 } else if !store.isLoading {
                     List {
                         Section {
@@ -135,9 +144,9 @@ public struct BookmarksScreen: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemSymbol: bookmark.isFolder ? .folder : bookmark.symbol)
-                    .font(.body)
+                    .font(.title2)
                     .foregroundStyle(tintColor)
-                    .frame(width: 24)
+                    .frame(width: 32)
 
                 Text(bookmark.name)
                     .font(.body)
@@ -212,31 +221,6 @@ public struct BookmarksScreen: View {
             }
         }
     }
-
-    // MARK: - Empty State
-
-    @ViewBuilder
-    private func EmptyState(title: LocalizedStringResource, subtitle: LocalizedStringResource) -> some View {
-        VStack(spacing: 0) {
-            Image(systemSymbol: .bookmark)
-                .font(.title)
-                .foregroundStyle(tintColor)
-                .frame(width: 48, height: 48)
-                .padding(.bottom, 8)
-
-            Text(title)
-                .font(.title3)
-                .bold()
-                .foregroundColor(Color(.Labels.primary))
-                .padding(.bottom, 6)
-
-            Text(subtitle)
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color(.Labels.teritary))
-                .padding(.horizontal, 55)
-        }
-    }
 }
 
 // MARK: - Helpers
@@ -255,16 +239,56 @@ private extension Bookmark {
 
 // MARK: - Previews
 
-#Preview {
-    NavigationStack {
+@MainActor
+private func bookmarksPreview(
+    isAuthorized: Bool = true,
+    state: BookmarksFeature.State = BookmarksFeature.State(),
+    bookmarks: @escaping @Sendable () async throws -> [Bookmark] = {
+        [.mockFolder, .mockForum, .mockTopic, .mockTopicPost, .mockUser, .mockArticle]
+    }
+) -> some View {
+    @Shared(.userSession) var userSession
+    $userSession.withLock { $0 = isAuthorized ? UserSession.mock : nil }
+
+    return NavigationStack {
         BookmarksScreen(
-            store: Store(
-                initialState: BookmarksFeature.State()
-            ) {
+            store: Store(initialState: state) {
                 BookmarksFeature()
             } withDependencies: {
                 $0.apiClient = .previewValue
+                $0.apiClient.getBookmarksList = bookmarks
             }
         )
     }
+    .environment(\.tintColor, Color(.Theme.primary))
+}
+
+#Preview("Authorized") {
+    bookmarksPreview()
+}
+
+#Preview("Folder") {
+    bookmarksPreview(
+        state: BookmarksFeature.State(folderId: Bookmark.mockFolder.id, folderName: Bookmark.mockFolder.name),
+        bookmarks: { [.mockSubFolder] }
+    )
+}
+
+#Preview("Unauthorized") {
+    bookmarksPreview(isAuthorized: false)
+}
+
+#Preview("Empty") {
+    bookmarksPreview(bookmarks: { [] })
+}
+
+#Preview("Loading") {
+    bookmarksPreview(bookmarks: {
+        try await Task.sleep(for: .seconds(1000))
+        return []
+    })
+}
+
+#Preview("Error") {
+    bookmarksPreview(bookmarks: { throw URLError(.notConnectedToInternet) })
 }

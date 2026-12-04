@@ -157,19 +157,19 @@ struct LiquidTabView: View {
                 .badge(store.favoritesBadges)
                 
                 Tab(
-                    AppTab.forum.title,
-                    systemSymbol: AppTab.forum.iconSymbol,
-                    value: .forum
-                ) {
-                    StackTabView(store: store.scope(\.forumTab, action: \.forumTab))
-                }
-                
-                Tab(
                     AppTab.bookmarks.title,
                     systemSymbol: AppTab.bookmarks.iconSymbol,
                     value: .bookmarks
                 ) {
                     StackTabView(store: store.scope(\.bookmarksTab, action: \.bookmarksTab))
+                }
+                
+                Tab(
+                    AppTab.forum.title,
+                    systemSymbol: AppTab.forum.iconSymbol,
+                    value: .forum
+                ) {
+                    StackTabView(store: store.scope(\.forumTab, action: \.forumTab))
                 }
                 
                 Tab(
@@ -222,11 +222,11 @@ struct OldTabView: View {
                 StackTabView(store: store.scope(\.favoritesTab, action: \.favoritesTab))
                     .tag(AppTab.favorites)
                 
-                StackTabView(store: store.scope(\.forumTab, action: \.forumTab))
-                    .tag(AppTab.forum)
-                
                 StackTabView(store: store.scope(\.bookmarksTab, action: \.bookmarksTab))
                     .tag(AppTab.bookmarks)
+                
+                StackTabView(store: store.scope(\.forumTab, action: \.forumTab))
+                    .tag(AppTab.forum)
                 
                 StackTabView(store: store.scope(\.moreTab, action: \.moreTab))
                     .tag(AppTab.more)

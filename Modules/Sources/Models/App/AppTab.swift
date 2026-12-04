@@ -9,11 +9,12 @@ import SwiftUI
 import SFSafeSymbols
 
 public enum AppTab: Int, CaseIterable, Sendable, Codable {
+    // Declaration order is the order of tabs in tab bar,
+    // explicit raw values keep `AppSettings.startPage` stored values valid
     case articles = 0
-    case favorites
-    case forum
-    // Explicit raw values keep `AppSettings.startPage` stored values valid
+    case favorites = 1
     case bookmarks = 4
+    case forum = 2
     case more = 3
     
     public var iconSymbol: SFSymbol {
