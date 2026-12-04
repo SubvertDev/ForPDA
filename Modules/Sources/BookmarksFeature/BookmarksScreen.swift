@@ -139,19 +139,10 @@ public struct BookmarksScreen: View {
                     .foregroundStyle(tintColor)
                     .frame(width: 24)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(bookmark.name)
-                        .font(.body)
-                        .foregroundStyle(Color(.Labels.primary))
-                        .lineLimit(2)
-
-                    if !bookmark.isFolder, let url = bookmark.absoluteURL {
-                        Text(url.absoluteString)
-                            .font(.caption)
-                            .foregroundStyle(Color(.Labels.teritary))
-                            .lineLimit(1)
-                    }
-                }
+                Text(bookmark.name)
+                    .font(.body)
+                    .foregroundStyle(Color(.Labels.primary))
+                    .lineLimit(2)
 
                 Spacer(minLength: 0)
 
@@ -161,10 +152,14 @@ public struct BookmarksScreen: View {
                         .foregroundStyle(Color(.Labels.quintuple))
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        // Separator goes under the icon too, as in other lists
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
         .contextMenu {
             if !bookmark.isFolder {
                 ContextButton(text: LocalizedStringResource("Copy Link", bundle: .module), symbol: .docOnDoc) {
