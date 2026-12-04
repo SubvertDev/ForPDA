@@ -33,6 +33,7 @@ public struct BookmarksParser {
     }
 
     // Bookmark layout: [id, updatedAt, isDeleted, type, parentId, number, name, url]
+    // Type: 0 - link, 1 - folder, 2 - default link added by the site (not editable)
     private static func parseBookmark(_ bookmark: [Any]) -> Bookmark? {
         guard bookmark.count > 6,
               let id = bookmark[0] as? Int,
@@ -64,7 +65,8 @@ public struct BookmarksParser {
             number: number,
             format: format,
             updatedAt: Date(timeIntervalSince1970: updatedAt),
-            deleted: deleted != 0
+            deleted: deleted != 0,
+            isSystem: type == 2
         )
     }
 }

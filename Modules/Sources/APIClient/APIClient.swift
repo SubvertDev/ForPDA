@@ -62,6 +62,7 @@ public struct APIClient: Sendable {
     public var getBookmarksList: @Sendable () async throws -> [Bookmark]
     public var addBookmark: @Sendable (_ parentId: Int, _ name: String, _ format: Bookmark.Format) async throws -> Bool
     public var deleteBookmark: @Sendable (_ bookmark: Bookmark) async throws -> Bool
+    public var modifyBookmark: @Sendable (_ bookmark: Bookmark, _ parentId: Int, _ name: String) async throws -> Bool
     
     // Forum
     public var getForumsList: @Sendable (_ policy: CachePolicy) async throws -> AsyncThrowingStream<[ForumInfo], any Error>
@@ -375,6 +376,17 @@ extension APIClient: DependencyKey {
                     number: bookmark.number,
                     format: bookmark.format.asRequestFormat,
                     isDeleted: true
+                )
+                let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
+                return Int(response.getResponseStatus()) == 0
+            },
+            modifyBookmark: { bookmark, parentId, name in
+                let request = BookmarkRequest(
+                    parentId: parentId,
+                    name: name,
+                    number: bookmark.number,
+                    format: bookmark.format.asRequestFormat,
+                    isDeleted: false
                 )
                 let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
                 return Int(response.getResponseStatus()) == 0
@@ -847,6 +859,9 @@ extension APIClient: DependencyKey {
                 return true
             },
             deleteBookmark: { _ in
+                return true
+            },
+            modifyBookmark: { _, _, _ in
                 return true
             },
             getForumsList: { _ in

@@ -25,12 +25,35 @@ public struct BookmarksFeature: Reducer, Sendable {
     public enum Localization {
         static let linkCopied = LocalizedStringResource("Link copied", bundle: .module)
         static let bookmarkDeleted = LocalizedStringResource("Bookmark deleted", bundle: .module)
+        static let folderCreated = LocalizedStringResource("Folder created", bundle: .module)
+        static let bookmarkRenamed = LocalizedStringResource("Bookmark renamed", bundle: .module)
+        static let folderRenamed = LocalizedStringResource("Folder renamed", bundle: .module)
+        static let bookmarkMoved = LocalizedStringResource("Bookmark moved", bundle: .module)
+    }
+
+    // MARK: - Destinations
+
+    @Reducer
+    public enum Destination {
+        case createFolder
+        @ReducerCaseIgnored
+        case rename(Bookmark)
+        @ReducerCaseIgnored
+        case move(Bookmark)
+    }
+
+    /// Folder that bookmark can be moved to, `id == 0` is the root level
+    public struct MoveTarget: Equatable, Identifiable, Sendable {
+        public let id: Int
+        public let title: String
     }
 
     // MARK: - Context Menu
 
     public enum ContextMenuAction: Equatable, Sendable {
         case copyLink
+        case rename
+        case move
         case delete
     }
 
@@ -39,12 +62,16 @@ public struct BookmarksFeature: Reducer, Sendable {
     @ObservableState
     public struct State: Equatable {
         @Shared(.userSession) var userSession: UserSession?
+        @Presents public var destination: Destination.State?
 
         /// Id of the folder that is being displayed, `0` is the root level
         public let folderId: Int
         public let folderName: String?
 
         public var bookmarks: [Bookmark] = []
+        /// All folders of the account, used to pick where to move a bookmark
+        public var allFolders: [Bookmark] = []
+        public var nameInput = ""
         public var isLoading = true
         public var isRefreshing = false
 
@@ -54,6 +81,38 @@ public struct BookmarksFeature: Reducer, Sendable {
 
         public var shouldShowEmptyState: Bool {
             return !isLoading && bookmarks.isEmpty
+        }
+
+        /// Folders (with full path) the bookmark can be moved to
+        public func moveTargets(for bookmark: Bookmark) -> [MoveTarget] {
+            let foldersById = Dictionary(allFolders.map { ($0.id, $0) }, uniquingKeysWith: { lhs, _ in lhs })
+
+            func path(of folder: Bookmark) -> [Bookmark]? {
+                var result: [Bookmark] = []
+                var current: Bookmark? = folder
+                var visited = Set<Int>()
+                while let node = current {
+                    // Folder can't be moved into itself or its own subfolders
+                    if node.id == bookmark.id { return nil }
+                    guard visited.insert(node.id).inserted else { return nil }
+                    result.insert(node, at: 0)
+                    current = node.parentId == 0 ? nil : foldersById[node.parentId]
+                }
+                return result
+            }
+
+            var targets: [MoveTarget] = []
+            if bookmark.parentId != 0 {
+                targets.append(MoveTarget(id: 0, title: String(localized: "Bookmarks", bundle: .module)))
+            }
+            let folderTargets = allFolders
+                .filter { $0.id != bookmark.parentId }
+                .compactMap { folder -> MoveTarget? in
+                    guard let path = path(of: folder) else { return nil }
+                    return MoveTarget(id: folder.id, title: path.map(\.name).joined(separator: " / "))
+                }
+                .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+            return targets + folderTargets
         }
 
         public init(
@@ -69,19 +128,27 @@ public struct BookmarksFeature: Reducer, Sendable {
 
     // MARK: - Action
 
-    public enum Action: ViewAction {
+    public enum Action: ViewAction, BindableAction {
+        case binding(BindingAction<State>)
+        case destination(PresentationAction<Destination.Action>)
+
         case view(View)
         public enum View {
             case onFirstAppear
             case onRefresh
             case bookmarkTapped(Bookmark)
             case contextMenu(ContextMenuAction, Bookmark)
+            case createFolderButtonTapped
+            case createFolderConfirmed
+            case renameConfirmed(Bookmark)
+            case moveConfirmed(Bookmark, toFolderId: Int)
         }
 
         case `internal`(Internal)
         public enum Internal {
             case loadBookmarks
             case bookmarksResponse(Result<[Bookmark], any Error>)
+            case modifyResponse(Bool, success: LocalizedStringResource)
         }
 
         case delegate(Delegate)
@@ -102,8 +169,64 @@ public struct BookmarksFeature: Reducer, Sendable {
     // MARK: - Body
 
     public var body: some Reducer<State, Action> {
+        BindingReducer()
+
         Reduce<State, Action> { state, action in
             switch action {
+            case .binding, .destination:
+                return .none
+
+            case .view(.createFolderButtonTapped):
+                state.nameInput = ""
+                state.destination = .createFolder
+                return .none
+
+            case .view(.createFolderConfirmed):
+                let name = state.nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                state.nameInput = ""
+                guard !name.isEmpty else { return .none }
+                return .run { [folderId = state.folderId] send in
+                    let status = try await apiClient.addBookmark(folderId, name, .folder)
+                    await send(.internal(.modifyResponse(status, success: Localization.folderCreated)))
+                } catch: { _, send in
+                    await send(.internal(.modifyResponse(false, success: Localization.folderCreated)))
+                }
+
+            case let .view(.renameConfirmed(bookmark)):
+                let name = state.nameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                state.nameInput = ""
+                guard !name.isEmpty, name != bookmark.name else { return .none }
+                if let index = state.bookmarks.firstIndex(where: { $0.id == bookmark.id }) {
+                    state.bookmarks[index] = bookmark.with(parentId: bookmark.parentId, name: name)
+                }
+                let renamed = bookmark.isFolder ? Localization.folderRenamed : Localization.bookmarkRenamed
+                return .run { send in
+                    let status = try await apiClient.modifyBookmark(bookmark, bookmark.parentId, name)
+                    await send(.internal(.modifyResponse(status, success: renamed)))
+                } catch: { _, send in
+                    await send(.internal(.modifyResponse(false, success: renamed)))
+                }
+
+            case let .view(.moveConfirmed(bookmark, toFolderId)):
+                guard toFolderId != bookmark.parentId else { return .none }
+                state.bookmarks.removeAll { $0.id == bookmark.id }
+                return .run { send in
+                    let status = try await apiClient.modifyBookmark(bookmark, toFolderId, bookmark.name)
+                    await send(.internal(.modifyResponse(status, success: Localization.bookmarkMoved)))
+                } catch: { _, send in
+                    await send(.internal(.modifyResponse(false, success: Localization.bookmarkMoved)))
+                }
+
+            case let .internal(.modifyResponse(status, success)):
+                return .run { send in
+                    await toastClient.showToast(status ? ToastMessage(text: success, haptic: .success) : .whoopsSomethingWentWrong)
+                    if status {
+                        notificationCenter.post(name: .bookmarksUpdated, object: nil)
+                    } else {
+                        await send(.internal(.loadBookmarks))
+                    }
+                }
+
             case .view(.onFirstAppear):
                 guard state.isUserAuthorized else {
                     state.isLoading = false
@@ -144,6 +267,15 @@ public struct BookmarksFeature: Reducer, Sendable {
                         await toastClient.showToast(ToastMessage(text: Localization.linkCopied, haptic: .success))
                     }
 
+                case .rename:
+                    state.nameInput = bookmark.name
+                    state.destination = .rename(bookmark)
+                    return .none
+
+                case .move:
+                    state.destination = .move(bookmark)
+                    return .none
+
                 case .delete:
                     // Optimistically hide the bookmark (and folder contents) right away
                     state.bookmarks.removeAll { $0.id == bookmark.id }
@@ -168,6 +300,7 @@ public struct BookmarksFeature: Reducer, Sendable {
                 }
 
             case let .internal(.bookmarksResponse(.success(bookmarks))):
+                state.allFolders = bookmarks.filter { !$0.deleted && $0.isFolder }
                 state.bookmarks = bookmarks
                     .filter { !$0.deleted && $0.parentId == state.folderId }
                     .sorted { lhs, rhs in
@@ -193,5 +326,16 @@ public struct BookmarksFeature: Reducer, Sendable {
                 return .none
             }
         }
+        .ifLet(\.$destination, action: \.destination)
+    }
+}
+
+extension BookmarksFeature.Destination.State: Equatable {}
+
+// MARK: - Helpers
+
+private extension Bookmark {
+    func with(parentId: Int, name: String) -> Bookmark {
+        Bookmark(id: id, parentId: parentId, name: name, number: number, format: format, updatedAt: updatedAt, deleted: deleted, isSystem: isSystem)
     }
 }

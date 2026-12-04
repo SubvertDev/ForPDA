@@ -65,6 +65,54 @@ public struct BookmarksScreen: View {
             .animation(.default, value: store.bookmarks)
             .navigationTitle(navigationTitle)
             ._toolbarTitleDisplayMode(store.folderName == nil ? .large : .inline)
+            .toolbar {
+                if store.isUserAuthorized {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            send(.createFolderButtonTapped)
+                        } label: {
+                            Image(systemSymbol: .folderBadgePlus)
+                        }
+                        .accessibilityLabel(Text("New Folder", bundle: .module))
+                    }
+                }
+            }
+            .alert(
+                item: $store.destination.createFolder,
+                title: { _ in Text("New Folder", bundle: .module) }
+            ) { _ in
+                NameInput(confirmTitle: LocalizedStringResource("Create", bundle: .module)) {
+                    send(.createFolderConfirmed)
+                }
+            }
+            .alert(
+                item: $store.destination.rename,
+                title: { bookmark in
+                    bookmark.isFolder ? Text("Rename Folder", bundle: .module) : Text("Rename Bookmark", bundle: .module)
+                }
+            ) { bookmark in
+                NameInput(confirmTitle: LocalizedStringResource("Save", bundle: .module)) {
+                    send(.renameConfirmed(bookmark))
+                }
+            }
+            .confirmationDialog(
+                item: $store.destination.move,
+                titleVisibility: .visible,
+                title: { _ in Text("Move To", bundle: .module) }
+            ) { bookmark in
+                WithPerceptionTracking {
+                    ForEach(store.state.moveTargets(for: bookmark)) { target in
+                        Button(target.title) {
+                            send(.moveConfirmed(bookmark, toFolderId: target.id))
+                        }
+                    }
+                    Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) { }
+                }
+            } message: { bookmark in
+                if store.state.moveTargets(for: bookmark).isEmpty {
+                    Text("Create a folder first", bundle: .module)
+                }
+            }
             .onFirstAppear {
                 send(.onFirstAppear)
             }
@@ -124,19 +172,48 @@ public struct BookmarksScreen: View {
                 }
             }
 
-            ContextButton(text: LocalizedStringResource("Delete", bundle: .module), symbol: .trash, role: .destructive) {
-                send(.contextMenu(.delete, bookmark))
+            if !bookmark.isSystem {
+                ContextButton(text: LocalizedStringResource("Rename", bundle: .module), symbol: .pencil) {
+                    send(.contextMenu(.rename, bookmark))
+                }
+
+                ContextButton(text: LocalizedStringResource("Move To Folder", bundle: .module), symbol: .folder) {
+                    send(.contextMenu(.move, bookmark))
+                }
+
+                ContextButton(text: LocalizedStringResource("Delete", bundle: .module), symbol: .trash, role: .destructive) {
+                    send(.contextMenu(.delete, bookmark))
+                }
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                send(.contextMenu(.delete, bookmark))
-            } label: {
-                Label {
-                    Text("Delete", bundle: .module)
-                } icon: {
-                    Image(systemSymbol: .trash)
+            if !bookmark.isSystem {
+                Button(role: .destructive) {
+                    send(.contextMenu(.delete, bookmark))
+                } label: {
+                    Label {
+                        Text("Delete", bundle: .module)
+                    } icon: {
+                        Image(systemSymbol: .trash)
+                    }
                 }
+            }
+        }
+    }
+
+    // MARK: - Name Input
+
+    @ViewBuilder
+    private func NameInput(confirmTitle: LocalizedStringResource, _ action: @escaping () -> Void) -> some View {
+        WithPerceptionTracking {
+            TextField(String(localized: "Name", bundle: .module), text: $store.nameInput)
+
+            Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) { }
+
+            // No `.disabled` here: alert doesn't re-evaluate it while typing,
+            // empty names are ignored by the reducer instead
+            Button(confirmTitle) {
+                action()
             }
         }
     }

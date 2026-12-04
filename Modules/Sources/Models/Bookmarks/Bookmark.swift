@@ -15,6 +15,8 @@ public struct Bookmark: Codable, Hashable, Sendable {
     public let format: Format
     public let updatedAt: Date
     public let deleted: Bool
+    /// Default bookmark added by the site itself (e.g. forum rules), can't be edited
+    public let isSystem: Bool
     
     public enum Format: Codable, Sendable, Hashable {
         case folder
@@ -28,7 +30,8 @@ public struct Bookmark: Codable, Hashable, Sendable {
         number: Int,
         format: Format,
         updatedAt: Date,
-        deleted: Bool
+        deleted: Bool,
+        isSystem: Bool = false
     ) {
         self.id = id
         self.parentId = parentId
@@ -37,6 +40,7 @@ public struct Bookmark: Codable, Hashable, Sendable {
         self.format = format
         self.updatedAt = updatedAt
         self.deleted = deleted
+        self.isSystem = isSystem
     }
 }
 
