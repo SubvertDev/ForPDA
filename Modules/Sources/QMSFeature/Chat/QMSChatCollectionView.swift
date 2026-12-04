@@ -14,6 +14,8 @@ struct QMSChatCollectionView: UIViewControllerRepresentable {
     let hasMoreOlder: Bool
     /// Changing this value scrolls the feed to the bottom
     let scrollToBottomRequest: Int
+    /// Opaque screen background, bubbles are translucent and need it under the context menu preview
+    let background: Color
     let onLoadOlder: () -> Void
     let onURL: (URL) -> Void
     let onAtBottomChanged: (Bool) -> Void
@@ -26,6 +28,7 @@ struct QMSChatCollectionView: UIViewControllerRepresentable {
         controller.onLoadOlder = onLoadOlder
         controller.onURL = onURL
         controller.onAtBottomChanged = onAtBottomChanged
+        controller.previewBackgroundColor = UIColor(background)
         controller.update(items: items, hasMoreOlder: hasMoreOlder)
         controller.handleScrollToBottomRequest(scrollToBottomRequest)
     }
@@ -36,11 +39,14 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
     var onLoadOlder: () -> Void = {}
     var onURL: (URL) -> Void = { _ in }
     var onAtBottomChanged: (Bool) -> Void = { _ in }
+    var previewBackgroundColor: UIColor = .systemBackground
 
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
 
     private var items: [String: QMSChatItem] = [:]
+    /// Bubble frames in cell coordinates, reported by message rows
+    private var bubbleFrames: [String: CGRect] = [:]
     private var orderedIds: [String] = []
     private var hasMoreOlder = false
     private var scrollToBottomRequest = 0
@@ -109,7 +115,9 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
             case let .day(date):
                 QMSDayRow(date: date)
             case let .message(message):
-                QMSMessageRow(message: message)
+                QMSMessageRow(message: message) { [weak self] frame in
+                    self?.bubbleFrames[item.id] = frame
+                }
             }
         }
         .environment(\.openURL, OpenURLAction { [weak self] url in
@@ -138,6 +146,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
 
         items = newById
         orderedIds = newIds
+        bubbleFrames = bubbleFrames.filter { newById[$0.key] != nil }
 
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
@@ -254,6 +263,35 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
         })
     }
 
+    func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+        highlightPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+        bubblePreview(at: indexPath)
+    }
+    
+    func collectionView(
+        _ collectionView: UICollectionView,
+        contextMenuConfiguration configuration: UIContextMenuConfiguration,
+        dismissalPreviewForItemAt indexPath: IndexPath
+    ) -> UITargetedPreview? {
+        bubblePreview(at: indexPath)
+    }
+    
+    /// Lifts only the message bubble instead of the whole full width row
+    private func bubblePreview(at indexPath: IndexPath) -> UITargetedPreview? {
+        guard let cell = collectionView.cellForItem(at: indexPath),
+              let id = dataSource.itemIdentifier(for: indexPath),
+              let frame = bubbleFrames[id],
+              cell.bounds.contains(frame) else { return nil }
+        
+        let parameters = UIPreviewParameters()
+        parameters.visiblePath = UIBezierPath(roundedRect: frame, cornerRadius: 18)
+        parameters.backgroundColor = previewBackgroundColor
+        return UITargetedPreview(view: cell, parameters: parameters)
+    }
+    
     func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
         false
     }

@@ -38,6 +38,7 @@ public struct QMSScreen: View {
                             items: store.items,
                             hasMoreOlder: store.hasMoreOlderMessages,
                             scrollToBottomRequest: store.scrollToBottomRequest + localScrollRequest,
+                            background: backgroundColors.primary,
                             onLoadOlder: { send(.loadMoreTriggered) },
                             onURL: { send(.urlTapped($0)) },
                             onAtBottomChanged: { isAtBottom = $0 }
