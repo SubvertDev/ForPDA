@@ -68,6 +68,7 @@ public struct AppFeature: Reducer, Sendable {
         public var articlesTab:  StackTab.State
         public var favoritesTab: StackTab.State
         public var forumTab:     StackTab.State
+        public var bookmarksTab: StackTab.State
         public var moreTab:      StackTab.State
         
         @Presents public var logStore: LogStoreFeature.State?
@@ -102,6 +103,7 @@ public struct AppFeature: Reducer, Sendable {
             articlesTab: StackTab.State = StackTab.State(root: .articles(.articlesList(ArticlesListFeature.State()))),
             favoritesTab: StackTab.State = StackTab.State(root: .favorites(FavoritesFeature.State())),
             forumTab: StackTab.State = StackTab.State(root: .forum(.forumList(ForumsListFeature.State()))),
+            bookmarksTab: StackTab.State = StackTab.State(root: .more(.bookmarks(BookmarksFeature.State()))),
             moreTab: StackTab.State = StackTab.State(root: .more(.more(MoreFeature.State()))),
             alert: AlertState<Never>? = nil,
             selectedTab: AppTab = .articles,
@@ -114,6 +116,7 @@ public struct AppFeature: Reducer, Sendable {
             self.articlesTab = articlesTab
             self.favoritesTab = favoritesTab
             self.forumTab = forumTab
+            self.bookmarksTab = bookmarksTab
             self.moreTab = moreTab
             
             self.alert = alert
@@ -139,6 +142,7 @@ public struct AppFeature: Reducer, Sendable {
         case articlesTab(StackTab.Action)
         case favoritesTab(StackTab.Action)
         case forumTab(StackTab.Action)
+        case bookmarksTab(StackTab.Action)
         case moreTab(StackTab.Action)
         
         case logStore(PresentationAction<LogStoreFeature.Action>)
@@ -200,6 +204,10 @@ public struct AppFeature: Reducer, Sendable {
         }
         
         Scope(\.forumTab, action: \.forumTab) {
+            StackTab()
+        }
+        
+        Scope(\.bookmarksTab, action: \.bookmarksTab) {
             StackTab()
         }
         
@@ -516,6 +524,7 @@ public struct AppFeature: Reducer, Sendable {
             case let .articlesTab(.delegate(.showTabBar(show))),
                 let .favoritesTab(.delegate(.showTabBar(show))),
                 let .forumTab(.delegate(.showTabBar(show))),
+                let .bookmarksTab(.delegate(.showTabBar(show))),
                 let .moreTab(.delegate(.showTabBar(show))):
                 state.showTabBar = show
                 return .none
@@ -523,12 +532,13 @@ public struct AppFeature: Reducer, Sendable {
             case let .articlesTab(.delegate(.switchTab(to: tab))),
                 let .favoritesTab(.delegate(.switchTab(to: tab))),
                 let .forumTab(.delegate(.switchTab(to: tab))),
+                let .bookmarksTab(.delegate(.switchTab(to: tab))),
                 let .moreTab(.delegate(.switchTab(to: tab))):
                 state.previousTab = state.selectedTab
                 state.selectedTab = tab
                 return .none
                 
-            case .articlesTab, .favoritesTab, .forumTab, .moreTab:
+            case .articlesTab, .favoritesTab, .forumTab, .bookmarksTab, .moreTab:
                 return .none
                 
             case .appDelegate:
@@ -558,6 +568,9 @@ public struct AppFeature: Reducer, Sendable {
         case .forum:
             state.forumTab.path.removeAll()
             
+        case .bookmarks:
+            state.bookmarksTab.path.removeAll()
+            
         case .more:
             state.moreTab.path.removeAll()
         }
@@ -575,7 +588,7 @@ public struct AppFeature: Reducer, Sendable {
     private func removeNotifications(_ state: inout State) -> Effect<Action> {
         return .run { [tab = state.selectedTab] _ in
             switch tab {
-            case .articles, .forum, .more:
+            case .articles, .forum, .bookmarks, .more:
                 break
             case .favorites:
                 break
@@ -594,6 +607,7 @@ public struct AppFeature: Reducer, Sendable {
         case .articles:  return .send(.articlesTab(action))
         case .favorites: return .send(.favoritesTab(action))
         case .forum:     return .send(.forumTab(action))
+        case .bookmarks: return .send(.bookmarksTab(action))
         case .more:      return .send(.moreTab(action))
         }
     }

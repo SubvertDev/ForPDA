@@ -157,6 +157,14 @@ struct LiquidTabView: View {
                 .badge(store.favoritesBadges)
                 
                 Tab(
+                    AppTab.bookmarks.title,
+                    systemSymbol: AppTab.bookmarks.iconSymbol,
+                    value: .bookmarks
+                ) {
+                    StackTabView(store: store.scope(\.bookmarksTab, action: \.bookmarksTab))
+                }
+                
+                Tab(
                     AppTab.forum.title,
                     systemSymbol: AppTab.forum.iconSymbol,
                     value: .forum
@@ -202,7 +210,7 @@ struct LiquidTabView: View {
 struct OldTabView: View {
     
     @Perception.Bindable var store: StoreOf<AppFeature>
-    @State private var shouldAnimatedTabItem: [Bool] = [false, false, false, false]
+    @State private var shouldAnimatedTabItem: [Bool] = Array(repeating: false, count: AppTab.allCases.count)
     @Environment(\.backgroundColors) private var backgroundColors
 
     var body: some View {
@@ -213,6 +221,9 @@ struct OldTabView: View {
                 
                 StackTabView(store: store.scope(\.favoritesTab, action: \.favoritesTab))
                     .tag(AppTab.favorites)
+                
+                StackTabView(store: store.scope(\.bookmarksTab, action: \.bookmarksTab))
+                    .tag(AppTab.bookmarks)
                 
                 StackTabView(store: store.scope(\.forumTab, action: \.forumTab))
                     .tag(AppTab.forum)
@@ -431,6 +442,8 @@ extension LiquidTabView {
             return getPage(for: store.scope(\.favoritesTab, action: \.favoritesTab))
         case .forum:
             return getPage(for: store.scope(\.forumTab, action: \.forumTab))
+        case .bookmarks:
+            return getPage(for: store.scope(\.bookmarksTab, action: \.bookmarksTab))
         case .more:
             return getPage(for: store.scope(\.moreTab, action: \.moreTab))
         }
