@@ -12,8 +12,11 @@ import SwiftUI
 struct QMSMessageRow: View {
 
     let message: QMSChatMessage
+    /// Bubble frame in row coordinates, used to highlight only the bubble in context menu
+    var onBubbleFrame: (CGRect) -> Void = { _ in }
 
     private let avatarSize: CGFloat = 32
+    private static let coordinateSpace = "QMSMessageRow"
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 8) {
@@ -24,6 +27,11 @@ struct QMSMessageRow: View {
             }
 
             bubble
+                .onGeometryChange(for: CGRect.self) { proxy in
+                    proxy.frame(in: .named(Self.coordinateSpace))
+                } action: { frame in
+                    onBubbleFrame(frame)
+                }
 
             if !message.isMine {
                 Spacer(minLength: 48)
@@ -32,6 +40,7 @@ struct QMSMessageRow: View {
         .padding(.horizontal, 12)
         .padding(.top, message.isFirstInGroup ? 6 : 1)
         .padding(.bottom, message.isLastInGroup ? 6 : 1)
+        .coordinateSpace(name: Self.coordinateSpace)
     }
 
     @ViewBuilder
