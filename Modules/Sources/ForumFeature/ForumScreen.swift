@@ -130,6 +130,14 @@ public struct ForumScreen: View {
                     isForum: true
                 )
                 
+                if store.isUserAuthorized {
+                    Section {
+                        ContextButton(text: LocalizedStringResource("Add to bookmarks", bundle: .module), symbol: .bookmark) {
+                            send(.contextOptionMenu(.toBookmarks))
+                        }
+                    }
+                }
+                
                 if forum.canModerate {
                     Section {
                         ContextButton(text: LocalizedStringResource("Forum Tickets", bundle: .module), symbol: .exclamationmarkBubble) {

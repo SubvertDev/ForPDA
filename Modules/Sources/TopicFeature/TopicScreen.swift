@@ -225,6 +225,10 @@ public struct TopicScreen: View {
                         send(.contextMenu(.setFavorite))
                     }
                     
+                    ContextButton(text: LocalizedStringResource("Add to bookmarks", bundle: .module), symbol: .bookmark) {
+                        send(.contextMenu(.addToBookmarks))
+                    }
+                    
                     ContextButton(text: LocalizedStringResource("About Topic", bundle: .module), symbol: .infoCircle) {
                         send(.contextMenu(.about))
                     }
