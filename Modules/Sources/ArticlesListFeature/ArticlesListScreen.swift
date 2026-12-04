@@ -101,12 +101,14 @@ public struct ArticlesListScreen: View {
                                 date: article.date
                             ),
                             rowType: settingsToRow(store.listRowType),
-                            bundle: .module
+                            bundle: .module,
+                            isBookmarkSupported: store.isAuthorized
                         ) { action in
                             switch action {
-                            case .shareLink:     store.send(.cellMenuOpened(article, .shareLink))
-                            case .copyLink:      store.send(.cellMenuOpened(article, .copyLink))
-                            case .openInBrowser: store.send(.cellMenuOpened(article, .openInBrowser))
+                            case .shareLink:      store.send(.cellMenuOpened(article, .shareLink))
+                            case .copyLink:       store.send(.cellMenuOpened(article, .copyLink))
+                            case .openInBrowser:  store.send(.cellMenuOpened(article, .openInBrowser))
+                            case .addToBookmarks: store.send(.cellMenuOpened(article, .addToBookmarks))
                             }
                         }
                     }

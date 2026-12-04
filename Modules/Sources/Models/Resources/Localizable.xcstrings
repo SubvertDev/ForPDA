@@ -11,6 +11,16 @@
         }
       }
     },
+    "Bookmarks" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закладки"
+          }
+        }
+      }
+    },
     "Comment has been added" : {
       "localizations" : {
         "ru" : {

@@ -17,7 +17,7 @@ public enum ForumEvent: Event {
     case sectionExpandTapped(String)
     
     // case menuSort
-    // case menuBookmarks
+    case menuAddToBookmarks(Int)
     
     case menuOpen(Int)
     case menuGoToEnd(Int)
@@ -61,7 +61,8 @@ public enum ForumEvent: Event {
         case let .menuGoToEnd(id):
             return ["id": String(id)]
             
-        case let .menuEdit(id):
+        case let .menuEdit(id),
+             let .menuAddToBookmarks(id):
             return ["id": String(id)]
             
         case let .menuStat(id, isForum):

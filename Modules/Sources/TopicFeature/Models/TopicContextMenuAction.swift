@@ -12,6 +12,7 @@ public enum TopicContextMenuAction {
     case openInBrowser
     case goToEnd
     case setFavorite
+    case addToBookmarks
     case about
     case edit
 }

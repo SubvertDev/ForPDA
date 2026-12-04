@@ -101,6 +101,8 @@ extension TopicFeature {
                         analytics.log(TopicEvent.menuGoToEnd)
                     case .setFavorite:
                         analytics.log(TopicEvent.menuSetFavorite)
+                    case .addToBookmarks:
+                        analytics.log(TopicEvent.menuAddToBookmarks)
                     case .about:
                         analytics.log(TopicEvent.menuAboutTopic)
                     case .edit:

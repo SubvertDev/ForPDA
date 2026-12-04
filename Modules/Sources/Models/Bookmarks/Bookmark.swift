@@ -15,6 +15,8 @@ public struct Bookmark: Codable, Hashable, Sendable {
     public let format: Format
     public let updatedAt: Date
     public let deleted: Bool
+    /// Added by the site itself (e.g. forum rules), can't be edited
+    public let isSystem: Bool
     
     public enum Format: Codable, Sendable, Hashable {
         case folder
@@ -28,7 +30,8 @@ public struct Bookmark: Codable, Hashable, Sendable {
         number: Int,
         format: Format,
         updatedAt: Date,
-        deleted: Bool
+        deleted: Bool,
+        isSystem: Bool = false
     ) {
         self.id = id
         self.parentId = parentId
@@ -37,6 +40,7 @@ public struct Bookmark: Codable, Hashable, Sendable {
         self.format = format
         self.updatedAt = updatedAt
         self.deleted = deleted
+        self.isSystem = isSystem
     }
 }
 
@@ -146,4 +150,28 @@ public extension Bookmark {
         updatedAt: .now,
         deleted: false
     )
+}
+
+// MARK: - Helpers
+
+public extension Bookmark {
+    var isFolder: Bool {
+        return format == .folder
+    }
+    
+    var absoluteURL: URL? {
+        return format.absoluteURL
+    }
+}
+
+public extension Bookmark.Format {
+    private static let baseURL = URL(string: "https://4pda.to/")!
+    
+    /// Relative links (e.g. `forum/index.php?showtopic=1`) resolved against 4pda.to
+    var absoluteURL: URL? {
+        guard case let .url(url) = self else { return nil }
+        guard url.scheme == nil else { return url }
+        let path = url.relativeString.hasPrefix("/") ? String(url.relativeString.dropFirst()) : url.relativeString
+        return URL(string: path, relativeTo: Self.baseURL)?.absoluteURL
+    }
 }

@@ -11,6 +11,16 @@
         }
       }
     },
+    "Added to bookmarks" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавлено в закладки"
+          }
+        }
+      }
+    },
     "Whoops, something went wrong.." : {
       "localizations" : {
         "ru" : {

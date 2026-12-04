@@ -11,6 +11,7 @@ import ComposableArchitecture
 import AnnouncementFeature
 import ArticleFeature
 import ArticlesListFeature
+import BookmarksFeature
 import DeveloperFeature
 import DeviceSpecificationsFeature
 import DeviceTypeFeature
@@ -65,6 +66,7 @@ public enum Path {
         case more(MoreFeature)
         case profile(ProfileFeature)
         case history(HistoryFeature)
+        case bookmarks(BookmarksFeature)
         case mentions(MentionsFeature)
         case reputation(ReputationFeature)
     }
@@ -193,6 +195,10 @@ extension Path {
         case let .history(store):
             HistoryScreen(store: store)
                 .tracking(for: HistoryScreen.self)
+            
+        case let .bookmarks(store):
+            BookmarksScreen(store: store)
+                .tracking(for: BookmarksScreen.self)
             
         case let .mentions(store):
             MentionsScreen(store: store)

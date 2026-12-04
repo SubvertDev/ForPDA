@@ -9,10 +9,12 @@ import SwiftUI
 import SFSafeSymbols
 
 public enum AppTab: Int, CaseIterable, Sendable, Codable {
+    // Order of cases defines tab bar order, raw values are persisted in `AppSettings.startPage`
     case articles = 0
-    case favorites
-    case forum
-    case more
+    case favorites = 1
+    case bookmarks = 4
+    case forum = 2
+    case more = 3
     
     public var iconSymbol: SFSymbol {
         switch self {
@@ -22,6 +24,8 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return .starBubble
         case .forum:
             return .bubbleLeftAndBubbleRight
+        case .bookmarks:
+            return .bookmark
         case .more:
             return .squareGrid2x2Fill
         }
@@ -35,6 +39,8 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return LocalizedStringResource("Favorites", bundle: .module)
         case .forum:
             return LocalizedStringResource("Forum", bundle: .module)
+        case .bookmarks:
+            return LocalizedStringResource("Bookmarks", bundle: .module)
         case .more:
             return LocalizedStringResource("More", bundle: .module)
         }
