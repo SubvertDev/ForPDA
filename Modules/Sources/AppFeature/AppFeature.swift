@@ -36,6 +36,7 @@ import ToastClient
 import Combine
 import SearchResultFeature
 import CacheClient
+import QMSClient
 import DeviceSpecificationsFeature
 import DeviceTypeFeature
 import MoreFeature
@@ -176,6 +177,7 @@ public struct AppFeature: Reducer, Sendable {
     @Dependency(\.logger[.app])         private var logger
     @Dependency(\.apiClient)            private var apiClient
     @Dependency(\.cacheClient)          private var cacheClient
+    @Dependency(\.qmsStore)             private var qmsStore
     @Dependency(\.toastClient)          private var toastClient
     @Dependency(\.hapticClient)         private var hapticClient
     @Dependency(\.analyticsClient)      private var analyticsClient
@@ -403,6 +405,7 @@ public struct AppFeature: Reducer, Sendable {
                 state.favoritesBadges = 0
                 state.profileBadges = 0
                 return .run { _ in
+                    await qmsStore.removeAll()
                     notificationsClient.setNotificationContext(context: nil)
                     await notificationsClient.removeNotifications(
                         categories: [.qmsMessage, .newTopic, .newPost, .forumMention, .siteMention]

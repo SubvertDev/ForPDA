@@ -601,6 +601,7 @@ let project = Project(
                     .Internal.Models,
                     .Internal.PasteboardClient,
                     .Internal.PersistenceKeys,
+                    .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
                     .SPM.SFSafeSymbols,
@@ -833,6 +834,7 @@ let project = Project(
                     .Internal.Models,
                     .Internal.ParsingClient,
                     .Internal.NotificationsClient,
+                    .Internal.PersistenceKeys,
                     .SPM.PDAPI,
                     .SPM.TCA
                 ]
@@ -950,6 +952,25 @@ let project = Project(
                 ],
                 settings: .settings(
                     base: .targetSettings,
+                    defaultSettings: .recommended
+                )
+            ),
+        
+            .target(
+                name: "QMSClientTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".QMSClient.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/QMSClientTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.QMSClient,
+                    .SPM.TCA,
+                ],
+                settings: .settings(
+                    base: .targetSettings.merging(.sharingAliasFix),
                     defaultSettings: .recommended
                 )
             ),
