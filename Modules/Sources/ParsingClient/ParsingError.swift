@@ -17,7 +17,7 @@ public enum ParsingError: Error {
     case failedToConvertHtmlCodes(String)
     
     // Post send
-    case unknownStatus(Int)
+    case unknownStatus(Int, String?)
     
     // Topic
     case unknownAttachmentType(Int)

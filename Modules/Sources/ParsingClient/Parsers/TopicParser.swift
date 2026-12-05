@@ -154,17 +154,11 @@ public struct TopicParser {
             throw ParsingError.failedToCastDataToAny
         }
         
-        if array.count == 2 {
-            guard let statusRaw = array[safe: 1] as? Int else {
-                throw ParsingError.failedToCastFields
-            }
-            
-            guard let result = PostSendError(rawValue: statusRaw) else {
-                throw ParsingError.unknownStatus(statusRaw)
-            }
-            
-            return .failure(result)
-        } else {
+        guard let statusRaw = array[safe: 1] as? Int else {
+            throw ParsingError.failedToCastFields
+        }
+        
+        if statusRaw == 0 {
             guard let id = array[safe: 4] as? Int,
                   let topicId = array[safe: 2] as? Int,
                   let offset = array[safe: 3] as? Int else {
@@ -173,6 +167,15 @@ public struct TopicParser {
             
             let result = PostSend(id: id, topicId: topicId, offset: offset)
             return .success(result)
+        } else {
+            let message = array[safe: 2] as? String
+            let result = PostSendError(rawValue: statusRaw) ?? .unknown
+            
+            guard message != nil || result != .unknown else {
+                throw ParsingError.unknownStatus(statusRaw, nil)
+            }
+
+            return .failure(result, message)
         }
     }
     

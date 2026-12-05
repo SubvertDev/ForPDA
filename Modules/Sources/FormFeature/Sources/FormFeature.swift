@@ -31,11 +31,18 @@ public struct FormFeature: Reducer, Sendable {
     
     @Reducer
     public enum Destination {
-        case preview(FormPreviewFeature)
+        @ReducerCaseIgnored
         case alert(AlertState<Alert>)
+        case preview(FormPreviewFeature)
         
         @CasePathable
-        public enum Alert {
+        public enum Action {
+            case alert(Alert)
+            case preview(FormPreviewFeature.Action)
+        }
+        
+        @CasePathable
+        public enum Alert: Equatable {
             case attach, doNotAttach, defaultSend, sendAndHide, dismiss
         }
     }
@@ -424,7 +431,7 @@ public struct FormFeature: Reducer, Sendable {
             case let .internal(.formResponse(.failure(error))):
                 print(error)
                 state.isFormLoading = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 
             case let .internal(.publishForm(flag: flag)):
                 state.isPublishing = true
@@ -508,7 +515,7 @@ public struct FormFeature: Reducer, Sendable {
             case let .internal(.noteResponse(.success(result))):
                 switch result {
                 case .error:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError())
                 case .reasonNotSet:
                     state.destination = .alert(.noteWithoutReason)
                 case .success:
@@ -517,13 +524,13 @@ public struct FormFeature: Reducer, Sendable {
                 
             case let .internal(.noteResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.reportResponse(.success(result))):
                 switch result {
                 case .error:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError())
                 case .tooShort:
                     state.destination = .alert(.reportIsTooShort)
                 case .success:
@@ -532,13 +539,13 @@ public struct FormFeature: Reducer, Sendable {
             
             case let .internal(.reportResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.simplePostResponse(.success(.success(post)))):
                 return .send(.delegate(.formSent(.post(post))))
                 
-            case let .internal(.simplePostResponse(.success(.failure(errorStatus)))):
+            case let .internal(.simplePostResponse(.success(.failure(errorStatus, errorMessage)))):
                 state.isPublishing = false
                 switch errorStatus {
                 case .premoderation:
@@ -550,12 +557,12 @@ public struct FormFeature: Reducer, Sendable {
                 case .attach:
                     state.destination = .alert(.attachToPreviousPost)
                 case .unknown:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError(errorMessage))
                 }
             
             case let .internal(.simplePostResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.templateResponse(.success(.success(result)))):
@@ -581,7 +588,7 @@ public struct FormFeature: Reducer, Sendable {
                 
             case let .internal(.templateResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
             }
             
@@ -711,11 +718,20 @@ public extension AlertState where Action == FormFeature.Destination.Alert {
     
     // Common
     
-    nonisolated(unsafe) static let unknownError = AlertState {
-        TextState("Unknown form error", bundle: .module)
-    } actions: {
-        ButtonState {
-            TextState("OK")
-        }
+    nonisolated static func unknownError(_ message: String? = nil) -> AlertState {
+        return AlertState(
+            title: {
+                if let message {
+                    TextState(message)
+                } else {
+                    TextState("Unknown form error", bundle: .module)
+                }
+            },
+            actions: {
+                ButtonState {
+                    TextState("OK")
+                }
+            }
+        )
     }
 }

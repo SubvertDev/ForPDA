@@ -182,7 +182,7 @@ struct DestinationModifier: ViewModifier {
     func body(content: Content) -> some View {
         WithPerceptionTracking {
             content
-                .alert($store.scope(\.destination?.alert, action: \.destination.alert))
+                .alert($store.scope(\.$destination, action: \.destination).alert)
                 .sheet(item: $store.scope(\.destination?.preview, action: \.destination.preview)) { store in
                     NavigationStack {
                         FormPreviewView(store: store)

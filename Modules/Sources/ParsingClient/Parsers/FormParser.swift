@@ -66,8 +66,8 @@ public struct FormParser {
                 switch response {
                 case let .success(post):
                     return .success(.post(post))
-                case let .failure(error):
-                    throw .unknownStatus(error.rawValue)
+                case let .failure(error, message):
+                    throw .unknownStatus(error.rawValue, message)
                 }
             } else {
                 return .success(.topic(id: array[safe: 2] as! Int))

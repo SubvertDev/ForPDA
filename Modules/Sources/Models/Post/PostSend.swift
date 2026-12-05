@@ -7,7 +7,7 @@
 
 public enum PostSendResponse: Sendable {
     case success(PostSend)
-    case failure(PostSendError)
+    case failure(PostSendError, String?)
 }
 
 public struct PostSend: Sendable {
