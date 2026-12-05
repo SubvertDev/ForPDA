@@ -1,19 +1,18 @@
 //
 //  QMSStore.swift
-//  QMSClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import Dependencies
 import Foundation
 import Models
 
-/// State of a single dialog as the store knows it.
 public struct QMSDialogSnapshot: Equatable, Sendable, Codable {
-    /// Dialog info with merged messages sorted from oldest to newest
+    /// Messages are sorted from oldest to newest
     public var chat: QMSChat
-    /// There are messages older than the oldest loaded one
     public var hasMoreOlder: Bool
-    /// Messages sent from this device that are not in `chat.messages` yet, oldest first
     public var outgoing: [QMSOutgoingMessage]
 
     public init(chat: QMSChat, hasMoreOlder: Bool, outgoing: [QMSOutgoingMessage] = []) {
@@ -30,17 +29,16 @@ public struct QMSDialogSnapshot: Equatable, Sendable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         chat = try container.decode(QMSChat.self, forKey: .chat)
         hasMoreOlder = try container.decode(Bool.self, forKey: .hasMoreOlder)
-        // Absent in caches written before outgoing messages existed
+        // Not present in caches written by earlier builds
         outgoing = try container.decodeIfPresent([QMSOutgoingMessage].self, forKey: .outgoing) ?? []
     }
 }
 
-/// Single source of truth for QMS dialogs.
+/// Keeps QMS dialogs in memory and on disk, all screens read dialogs from here.
 ///
-/// - Shows cached dialog instantly and refreshes it in background
-/// - Merges pages by message id instead of replacing everything
-/// - Coalesces sync requests: any number of triggers during a running sync
-///   (socket events, scene activation, pull to refresh) lead to at most one extra request
+/// Sync can be triggered from many places at once (socket events, app activation, sending),
+/// so syncs of one dialog are coalesced: whatever comes during a running sync results in
+/// a single extra request after it.
 public actor QMSStore {
 
     public typealias LoadChat = @Sendable (_ id: Int, _ lastMessageId: Int, _ offset: Int) async throws -> QMSChat
@@ -78,8 +76,7 @@ public actor QMSStore {
 
     // MARK: - Observe
 
-    /// Stream of dialog snapshots. Yields known (in memory or cached) snapshot right away.
-    /// Doesn't load anything by itself, call `sync(dialogId:)` for that.
+    /// Yields the known snapshot right away. Doesn't load anything, call `sync(dialogId:)` for that.
     public func observe(dialogId: Int) async -> AsyncStream<QMSDialogSnapshot> {
         let (stream, continuation) = AsyncStream.makeStream(
             of: QMSDialogSnapshot.self,
@@ -92,8 +89,8 @@ public actor QMSStore {
         }
 
         if snapshots[dialogId] == nil, var cached = await cache.load(dialogId) {
-            // App was closed in the middle of sending, it's unknown whether it reached the server,
-            // so the user decides to retry or discard
+            // App was killed while sending, we can't know if the message reached the server,
+            // so it's up to the user to retry or discard it
             cached.outgoing = cached.outgoing.compactMap { message in
                 switch message.state {
                 case .sent: return nil
@@ -104,7 +101,7 @@ public actor QMSStore {
                     return message
                 }
             }
-            // Could be filled by sync while cache was loading
+            // Sync could finish while the cache was loading
             if snapshots[dialogId] == nil {
                 snapshots[dialogId] = cached
             }
@@ -121,8 +118,6 @@ public actor QMSStore {
 
     // MARK: - Sync
 
-    /// Loads the newest messages of the dialog and merges them in.
-    /// If a sync of this dialog is already running, waits for it and makes sure one more request happens after it.
     public func sync(dialogId: Int) async throws {
         if let running = syncTasks[dialogId] {
             pendingSync.insert(dialogId)
@@ -135,7 +130,6 @@ public actor QMSStore {
     }
 
     private func runSync(dialogId: Int) async throws {
-        // Runs synchronously on exit, so no caller can join a finished task
         defer {
             syncTasks[dialogId] = nil
             pendingSync.remove(dialogId)
@@ -149,7 +143,6 @@ public actor QMSStore {
 
     // MARK: - Older
 
-    /// Loads a page of messages older than the oldest known one. Repeated calls while loading are ignored.
     public func loadOlder(dialogId: Int) async throws {
         if let running = olderTasks[dialogId] {
             try await running.value
@@ -169,8 +162,8 @@ public actor QMSStore {
 
     // MARK: - Send
 
-    /// Shows the message in the dialog right away and sends it.
-    /// On failure the message stays in the dialog as failed until `retry` or `discard`.
+    /// The message shows up in the dialog right away. If sending fails it stays there
+    /// as failed until `retry` or `discard`.
     @discardableResult
     public func send(
         dialogId: Int,
@@ -210,8 +203,8 @@ public actor QMSStore {
             return
         }
         await updateOutgoing(dialogId: dialogId, id: messageId) { $0.state = .sent }
-        // Brings the real message, which replaces the sent one. If it fails,
-        // the next sync will do it, the message is on the server already.
+        // Brings the real message in place of the sent one. A failure here is fine,
+        // the message is on the server and the next sync will bring it.
         try? await sync(dialogId: dialogId)
     }
 
@@ -228,7 +221,7 @@ public actor QMSStore {
 
     // MARK: - Remove
 
-    /// Drops everything, e.g. on logout or cache clearing.
+    /// Logout and cache clearing
     public func removeAll() async {
         snapshots = [:]
         await cache.removeAll()
@@ -249,7 +242,7 @@ public actor QMSStore {
         if merge.messages.count >= chat.totalCount {
             hasMoreOlder = false
         } else if kind == .older {
-            // Server returned nothing new, stop paginating to avoid endless requests
+            // Nothing new from the server, stop here instead of requesting the same page forever
             hasMoreOlder = merge.newCount > 0
         } else {
             hasMoreOlder = true
@@ -259,7 +252,7 @@ public actor QMSStore {
         mergedChat.messages = merge.messages
         var outgoing = existing?.outgoing ?? []
         if kind == .latest {
-            // Latest page contains messages the server accepted before this request
+            // Sent messages are in this page already
             outgoing.removeAll { $0.state == .sent }
         }
         let snapshot = QMSDialogSnapshot(chat: mergedChat, hasMoreOlder: hasMoreOlder, outgoing: outgoing)

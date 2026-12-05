@@ -1,17 +1,19 @@
 //
 //  QMSOutgoingMessage.swift
-//  QMSClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import Foundation
 
-/// Message the user sent that is not confirmed by the server yet.
+/// Message sent from this device that is not in the dialog on the server yet.
 public struct QMSOutgoingMessage: Equatable, Sendable, Codable, Identifiable {
 
     public enum State: String, Equatable, Sendable, Codable {
         case sending
         case failed
-        /// Server accepted it, waiting for the dialog sync to bring the real message
+        /// Accepted by the server, stays until the next sync brings the real message
         case sent
     }
 
@@ -37,14 +39,5 @@ public struct QMSOutgoingMessage: Equatable, Sendable, Codable, Identifiable {
         self.attachments = attachments
         self.date = date
         self.state = state
-    }
-
-    /// Text in the same format as `QMSMessage.processedText`, so it renders the same way
-    public var processedText: String {
-        let attachmentsText = attachments
-            .map { "[attachment=\($0.name),\($0.id)]" }
-            .joined(separator: "\n\n")
-        if attachmentsText.isEmpty { return text }
-        return text.isEmpty ? attachmentsText : attachmentsText + "\n\n" + text
     }
 }

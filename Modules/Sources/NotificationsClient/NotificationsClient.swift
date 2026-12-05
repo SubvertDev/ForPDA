@@ -138,8 +138,8 @@ extension NotificationsClient: DependencyKey {
                             eventSubject.send(.qms(notification.id))
                             
                         case 2:
-                            // Last api request was the chat of this message, so it's likely open:
-                            // it still has to load the new message
+                            // Last api request was the chat of this message, so it's most likely open
+                            // and only has to load the new message, no banner needed
                             eventSubject.send(.qms(notification.id))
                             // No need to mark it processed to avoid unread sync
                             return false

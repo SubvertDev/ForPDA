@@ -1,6 +1,8 @@
 //
 //  QMSListStore.swift
-//  QMSClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import ComposableArchitecture
@@ -8,11 +10,7 @@ import Foundation
 import Models
 import PersistenceKeys
 
-/// Single source of truth for the list of QMS partners and their dialogs.
-///
-/// - Shows cached list instantly and refreshes it in background
-/// - Keeps dialogs of a partner when the list response comes without them
-/// - Coalesces list syncs and per partner loads
+/// Keeps the list of QMS partners in memory and on disk. Same coalescing as `QMSStore`.
 public actor QMSListStore {
 
     public typealias LoadList = @Sendable () async throws -> QMSList
@@ -37,7 +35,6 @@ public actor QMSListStore {
 
     // MARK: - Observe
 
-    /// Stream of the list. Yields known (in memory or cached) list right away.
     public func observe() async -> AsyncStream<QMSList> {
         let (stream, continuation) = AsyncStream.makeStream(of: QMSList.self, bufferingPolicy: .bufferingNewest(1))
         let token = UUID()
@@ -60,7 +57,6 @@ public actor QMSListStore {
 
     // MARK: - Sync
 
-    /// Loads the list. Calls during a running sync lead to at most one extra request.
     public func sync() async throws {
         if let syncTask {
             isSyncPending = true
@@ -84,7 +80,6 @@ public actor QMSListStore {
         } while isSyncPending
     }
 
-    /// Loads dialogs of a partner. Repeated calls while loading wait for the same request.
     public func loadDialogs(userId: Int) async throws {
         if let running = userTasks[userId] {
             try await running.value
@@ -106,7 +101,7 @@ public actor QMSListStore {
 
     // MARK: - Private
 
-    /// List response may come without dialogs of a partner, known ones are kept then
+    // List response usually comes without dialogs, they are loaded per partner, so known ones are kept
     private func merged(_ fresh: QMSList) -> QMSList {
         guard let list else { return fresh }
         let knownChats = Dictionary(list.users.map { ($0.id, $0.chats) }, uniquingKeysWith: { first, _ in first })
@@ -163,7 +158,6 @@ public struct QMSListCache: Sendable {
         }
     }
 
-    /// Stored next to dialog caches, in the folder of the current user
     static func file(root: URL, userId: @escaping @Sendable () -> Int?) -> QMSListCache {
         let url: @Sendable () -> URL? = {
             userId().map { root.appending(path: "\($0)/list.json", directoryHint: .notDirectory) }
