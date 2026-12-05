@@ -50,7 +50,7 @@ struct QMSChatItemsBuilderTests {
             currentUserId: me,
             isLoadingOlder: isLoadingOlder,
             calendar: calendar,
-            render: { _, text in AttributedString(text) }
+            render: { QMSRenderedText(text: AttributedString($0.processedText), nodes: nil) }
         )
     }
 
@@ -132,33 +132,72 @@ struct QMSChatItemsBuilderTests {
 
 @Suite("QMS message renderer")
 struct QMSMessageRendererTests {
-
-    @Test("Text is rendered once per message text")
+    
+    private func input(_ text: String, id: Int = 1, links: [QMSOutgoingMessage.Attachment] = []) -> QMSRenderInput {
+        QMSRenderInput(id: id, text: text, inlineAttachments: [], linkedAttachments: links)
+    }
+    
+    @Test("Message is rendered once per input")
     func cache() {
         var renders = 0
-        let renderer = QMSMessageRenderer { text in
-            renders += 1
-            return AttributedString(text)
-        }
-        let original = QMSMessage(id: 1, senderId: 1, date: .now, text: "a", attachments: [])
-        let edited = QMSMessage(id: 1, senderId: 1, date: .now, text: "b", attachments: [])
-
-        _ = renderer.render(id: original.id, text: original.text)
-        _ = renderer.render(id: original.id, text: original.text)
+        let renderer = QMSMessageRenderer(
+            renderText: { text in
+                renders += 1
+                return AttributedString(text)
+            },
+            buildNodes: { text, _ in [.text(AttributedString(text))] }
+        )
+        _ = renderer.render(input("a"))
+        _ = renderer.render(input("a"))
         #expect(renders == 1)
-
-        #expect(String(renderer.render(id: edited.id, text: edited.text).characters) == "b")
+        
+        #expect(String(renderer.render(input("b")).text.characters) == "b")
         #expect(renders == 2)
     }
-
+    
     @Test("Links are underlined")
     func links() {
-        let renderer = QMSMessageRenderer { _ in
-            var text = AttributedString("link")
-            text.link = URL(string: "https://4pda.to")
-            return text
+        let renderer = QMSMessageRenderer(
+            renderText: { _ in
+                var text = AttributedString("link")
+                text.link = URL(string: "https://4pda.to")
+                return text
+            },
+            buildNodes: { _, _ in [] }
+        )
+        #expect(renderer.render(input("")).text.runs.first?.underlineStyle == .single)
+    }
+    
+    @Test("Plain formatted text uses the fast path")
+    func plainText() {
+        let renderer = QMSMessageRenderer()
+        #expect(renderer.render(input("[b]bold[/b] text")).nodes == nil)
+    }
+    
+    @Test("Quote and code become blocks, linked files go first")
+    func blocks() throws {
+        let renderer = QMSMessageRenderer()
+        let rendered = renderer.render(input(
+            "[quote]Quote[/quote]\n[code]print(1)[/code]",
+            links: [.init(id: 5, name: "a.zip")]
+        ))
+        let nodes = try #require(rendered.nodes)
+        guard case let .text(links) = nodes.first else {
+            Issue.record("Expected links text first, got \(nodes)")
+            return
         }
-        let rendered = renderer.render(id: 1, text: "")
-        #expect(rendered.runs.first?.underlineStyle == .single)
+        #expect(String(links.characters) == "a.zip")
+        #expect(nodes.contains { if case .quote = $0 { true } else { false } })
+        #expect(nodes.contains { if case .code = $0 { true } else { false } })
+    }
+    
+    @Test("Inline attachment ids are found in text")
+    func inlineAttachments() {
+        let message = QMSMessage(
+            id: 1, senderId: 1, date: .now,
+            text: #"see [attachment="12:pic.jpg"] and [attachment=&quot;13:a.zip&quot;]"#,
+            attachments: []
+        )
+        #expect(message.inlineAttachmentIds == [12, 13])
     }
 }

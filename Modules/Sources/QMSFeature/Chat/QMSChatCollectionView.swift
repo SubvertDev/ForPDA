@@ -128,6 +128,9 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
                     },
                     onRetry: { [weak self] in
                         if let id = message.outgoingId { self?.onRetry(id) }
+                    },
+                    onURL: { [weak self] url in
+                        self?.onURL(url)
                     }
                 )
             }

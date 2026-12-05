@@ -297,7 +297,7 @@ public struct QMSFeature: Reducer, Sendable {
                 chat: chat,
                 currentUserId: userId,
                 isLoadingOlder: isLoadingOlder,
-                render: QMSMessageRenderer.shared.render
+                render: QMSMessageRenderer.shared.render(_:)
             )
             await send(.internal(.itemsBuilt(items)))
         }
