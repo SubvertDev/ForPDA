@@ -85,6 +85,11 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
         collectionView.delegate = self
         view.addSubview(collectionView)
 
+        // Doesn't cancel touches, so links, images and the context menu keep working
+        let tap = UITapGestureRecognizer(target: self, action: #selector(hideKeyboard))
+        tap.cancelsTouchesInView = false
+        collectionView.addGestureRecognizer(tap)
+
         let registration = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
             cell.contentConfiguration = UIHostingConfiguration { self.row(for: item) }
@@ -105,6 +110,10 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
                 scrollToBottom(animated: false)
             }
         }
+    }
+
+    @objc private func hideKeyboard() {
+        view.window?.endEditing(true)
     }
 
     private static func makeLayout() -> UICollectionViewLayout {
