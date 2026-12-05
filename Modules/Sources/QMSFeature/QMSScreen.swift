@@ -6,137 +6,190 @@
 //
 
 import SwiftUI
+import BBPanelFeature
 import ComposableArchitecture
 import SharedUI
 import SFSafeSymbols
-import ExyteChat
+import UploadBoxFeature
+import GalleryFeature
 
 @ViewAction(for: QMSFeature.self)
 public struct QMSScreen: View {
-    
+
     // MARK: - Properties
-    
+
     @Perception.Bindable public var store: StoreOf<QMSFeature>
-    @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
-    
+
+    @State private var isAtBottom = true
+    @State private var localScrollRequest = 0
+
     // MARK: - Init
-    
+
     public init(store: StoreOf<QMSFeature>) {
         self.store = store
     }
-    
+
     // MARK: - Body
-    
+
     public var body: some View {
         WithPerceptionTracking {
-            ZStack {
-                backgroundColors.primary
-                    .ignoresSafeArea()
-                
-                if store.chat != nil {
-                    ChatView(messages: store.messages) { message in
-                        // send(.sendMessageButtonTapped(message))
-                    } inputViewBuilder: { text, _, _, inputViewStyle, inputViewActionClosure, _ in
-                        WithPerceptionTracking {
-                            Group {
-                                switch inputViewStyle {
-                                case .message:
-                                    InputView(text: text)
-                                case .signature:
-                                    EmptyView()
-                                }
-                            }
-                        }
-                    } messageMenuAction: { (action: ChatAction, _, message) in
-                        if case .copy = action {
-                            UIPasteboard.general.string = message.text
-                        }
-                    }
-                    .keyboardDismissMode(.interactive)
-                    .enableLoadMore { _ in
-                        await send(.loadMoreTriggered)
-                    }
-                    .linkPreviewsDisabled()
-                    .messageUseStyler { string in
-                        return QMSBuilder(text: string).build()
-                    }
-                    .setAvailableInputs([.text])
-                    .chatTheme(
-                        ChatTheme(
-                            colors: ChatTheme
-                                .Colors(
-                                    mainBG: backgroundColors.primary,
-                                    messageMyBG: Color(.Background.quaternary),
-                                    messageMyText: Color(.Labels.primary),
-                                    messageMyTimeText: Color(.systemGray),
-                                    messageFriendBG: Color(.Background.quaternary),
-                                    messageFriendText: Color(.Labels.primary),
-                                    messageFriendTimeText: Color(.systemGray),
-                                    statusGray: Color(.Theme.primary),
-                                    sendButtonBackground: Color(.Theme.primary)
-                                )
+            VStack(spacing: 0) {
+                ZStack(alignment: .bottomTrailing) {
+                    if store.chat != nil {
+                        QMSChatCollectionView(
+                            items: store.items,
+                            hasMoreOlder: store.hasMoreOlderMessages,
+                            scrollToBottomRequest: store.scrollToBottomRequest + localScrollRequest,
+                            background: backgroundColors.primary,
+                            onLoadOlder: { send(.loadMoreTriggered) },
+                            onURL: { send(.urlTapped($0)) },
+                            onImage: { send(.imageTapped($0)) },
+                            onAtBottomChanged: { isAtBottom = $0 },
+                            onRetry: { send(.retryMessageTapped($0)) },
+                            onDiscard: { send(.discardMessageTapped($0)) }
                         )
-                    )
-                    .environment(\.openURL, OpenURLAction(handler: { url in
-                        send(.urlTapped(url))
-                        return .handled
-                    }))
-                } else {
-                    PDALoader()
-                        .frame(width: 24, height: 24)
+
+                        if !isAtBottom {
+                            ScrollToBottomButton()
+                        }
+                    } else {
+                        PDALoader()
+                            .frame(width: 24, height: 24)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
+
+                InputBar()
             }
+            .background(backgroundColors.primary.ignoresSafeArea())
             .navigationTitle(store.title)
             ._toolbarTitleDisplayMode(.inline)
             .alert($store.scope(\.$alert, action: \.alert))
+            .fullScreenCover(item: $store.gallery) { model in
+                TabViewGallery(model: model)
+            }
             .onAppear {
                 send(.onAppear)
             }
         }
     }
-    
-    private func InputView(text: Binding<String>) -> some View {
-        HStack {
-            #if DEBUG
-            if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
-                Button(String("+")) { text.wrappedValue += "text" }
-                    .buttonStyle(.borderedProminent)
-            }
-            #endif
-            
-            TextField(String(""), text: text, prompt: Text("qms.textfield.placeholder", bundle: .module))
-                .padding()
-                .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
-            
-            Button {
-                if !text.wrappedValue.isEmpty {
-                    send(.sendMessageButtonTapped(
-                        DraftMessage(text: text.wrappedValue, medias: [], giphyMedia: nil, recording: nil, replyMessage: nil, createdAt: .now)
-                    ))
-                }
-            } label: {
-                Circle()
-                    .tint(Color(.Theme.primary))
-                    .frame(width: 44, height: 44)
-                    .overlay {
-                        if store.isSending {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(.white)
-                        } else {
-                            Image(systemSymbol: .arrowUp)
-                                .bold()
-                                .tint(.white)
-                        }
-                    }
-            }
-            .disabled(store.isSending)
+
+    // MARK: - Scroll To Bottom
+
+    private func ScrollToBottomButton() -> some View {
+        Button {
+            localScrollRequest += 1
+        } label: {
+            Image(systemSymbol: .chevronDown)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color(.Theme.primary))
+                .frame(width: 40, height: 40)
+                .background(Color(.Background.quaternary), in: Circle())
         }
-        .padding()
-        .animation(.default, value: store.isSending)
-        .animation(.default, value: text.wrappedValue)
-        .bind(text, to: $store.draftText)
+        .padding(12)
+        .transition(.opacity)
+    }
+
+    // MARK: - Input
+
+    private func InputBar() -> some View {
+        VStack(spacing: 0) {
+            if store.isAttachmentsShown {
+                UploadBoxView(store: store.scope(state: \.upload, action: \.upload))
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            HStack(alignment: .bottom, spacing: 8) {
+                AttachButton()
+                Composer()
+                SendButton()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+
+            // Under the field: above it the selection edit menu would cover the buttons
+            if store.isComposerFocused {
+                FormattingPanel()
+            }
+        }
+        .animation(.default, value: store.isAttachmentsShown)
+        .animation(.default, value: store.isComposerFocused)
+        .animation(.default, value: store.upload.isAnyFileUploading)
+    }
+
+    private func AttachButton() -> some View {
+        Button {
+            send(.attachButtonTapped)
+        } label: {
+            Image(systemSymbol: .paperclip)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color(.Theme.primary))
+                .frame(width: 40, height: 40)
+                .overlay(alignment: .topTrailing) {
+                    let count = store.upload.files.count
+                    if count > 0 {
+                        Text(count, format: .number)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(Color(.Theme.primary), in: Circle())
+                    }
+                }
+        }
+        .accessibilityLabel(Text("Attach files", bundle: .module))
+    }
+
+    private func Composer() -> some View {
+        QMSComposerTextView(
+            text: $store.draftText,
+            isFocused: $store.isComposerFocused,
+            tagInsertion: store.tagInsertion,
+            placeholder: String(localized: "qms.textfield.placeholder", bundle: .module)
+        )
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(.Background.quaternary), in: .rect(cornerRadius: 20))
+        // The text view covers only its lines, the padding around them should focus too
+        .contentShape(.rect(cornerRadius: 20))
+        .onTapGesture {
+            store.isComposerFocused = true
+        }
+    }
+
+    private func SendButton() -> some View {
+        Button {
+            send(.sendMessageButtonTapped)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(Color(.Theme.primary))
+                if store.upload.isAnyFileUploading {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemSymbol: .arrowUp)
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .opacity(store.canSend || store.upload.isAnyFileUploading ? 1 : 0.5)
+        }
+        .disabled(!store.canSend)
+    }
+
+    private func FormattingPanel() -> some View {
+        BBPanelView(
+            store: store.scope(state: \.bbPanel, action: \.bbPanel),
+            backgroundColor: Color(.Background.quaternary)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .transition(.opacity)
     }
 }
 
@@ -145,33 +198,16 @@ public struct QMSScreen: View {
 #Preview {
     @Shared(.userSession) var userSession
     $userSession.withLock { $0 = .init(userId: 1, token: "", isHidden: false) }
-    
+
     return NavigationStack {
         QMSScreen(
             store: Store(
                 initialState: QMSFeature.State(chatId: 0)
             ) {
                 QMSFeature()
-            } withDependencies: { _ in
-                
             }
         )
     }
-    .environment(\.tintColor, Color(.Theme.primary))
-    .environment(\.locale, Locale(identifier: "en"))
-}
-
-#Preview("Error On Send") {
-    @Shared(.userSession) var userSession
-    $userSession.withLock { $0 = .init(userId: 1, token: "", isHidden: false) }
-    
-    return QMSScreen(
-        store: Store(initialState: QMSFeature.State(chatId: 0)) {
-            QMSFeature()
-        } withDependencies: {
-            $0.qmsClient = .errorOnSend
-        }
-    )
     .environment(\.tintColor, Color(.Theme.primary))
     .environment(\.locale, Locale(identifier: "en"))
 }

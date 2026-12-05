@@ -505,7 +505,6 @@ let project = Project(
                 name: "QMSListFeature",
                 dependencies: [
                     .Internal.AnalyticsClient,
-                    .Internal.CacheClient,
                     .Internal.CreateChatFeature,
                     .Internal.Models,
                     .Internal.NotificationsClient,
@@ -523,13 +522,16 @@ let project = Project(
                     .Internal.APIClient,
                     .Internal.AnalyticsClient,
                     .Internal.BBBuilder,
+                    .Internal.BBPanelFeature,
+                    .Internal.GalleryFeature,
                     .Internal.Models,
                     .Internal.NotificationsClient,
                     .Internal.PersistenceKeys,
                     .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
-                    .SPM.ExyteChat,
+                    .Internal.TopicBuilder,
+                    .Internal.UploadBoxFeature,
                     .SPM.NukeUI,
                     .SPM.SFSafeSymbols,
                     .SPM.SkeletonUI,
@@ -601,6 +603,7 @@ let project = Project(
                     .Internal.Models,
                     .Internal.PasteboardClient,
                     .Internal.PersistenceKeys,
+                    .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
                     .SPM.SFSafeSymbols,
@@ -833,6 +836,7 @@ let project = Project(
                     .Internal.Models,
                     .Internal.ParsingClient,
                     .Internal.NotificationsClient,
+                    .Internal.PersistenceKeys,
                     .SPM.PDAPI,
                     .SPM.TCA
                 ]
@@ -931,6 +935,64 @@ let project = Project(
                 ],
                 settings: .settings(
                     base: .targetSettings,
+                    defaultSettings: .recommended
+                )
+            ),
+
+            .target(
+                name: "ParsingClientTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".ParsingClient.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/ParsingClientTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.ParsingClient,
+                    .SPM.CustomDump,
+                ],
+                settings: .settings(
+                    base: .targetSettings,
+                    defaultSettings: .recommended
+                )
+            ),
+        
+            .target(
+                name: "QMSClientTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".QMSClient.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/QMSClientTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.QMSClient,
+                    .SPM.TCA,
+                ],
+                settings: .settings(
+                    base: .targetSettings.merging(.sharingAliasFix),
+                    defaultSettings: .recommended
+                )
+            ),
+        
+            .target(
+                name: "QMSFeatureTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".QMSFeature.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/QMSFeatureTests/**"],
+                dependencies: [
+                    .Internal.Models,
+                    .Internal.QMSFeature,
+                    .Internal.SharedUI,
+                    .SPM.TCA,
+                ],
+                settings: .settings(
+                    base: .targetSettings.merging(.sharingAliasFix),
                     defaultSettings: .recommended
                 )
             ),
@@ -1375,7 +1437,6 @@ extension TargetDependency.SPM {
     static let AlertToast =     TargetDependency.external(name: "AlertToast")
     static let Cache =          TargetDependency.external(name: "Cache")
     static let CustomDump =     TargetDependency.external(name: "CustomDump")
-    static let ExyteChat =      TargetDependency.external(name: "ExyteChat")
     static let MemberwiseInit = TargetDependency.external(name: "MemberwiseInit")
     static let Nuke =           TargetDependency.external(name: "Nuke")
     static let NukeUI =         TargetDependency.external(name: "NukeUI")

@@ -6,7 +6,9 @@
 //
 
 import Foundation
+import BBPanelFeature
 import ComposableArchitecture
+import GalleryFeature
 import APIClient
 import QMSClient
 import PersistenceKeys
@@ -14,20 +16,17 @@ import Models
 import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
-import ExyteChat
+import UploadBoxFeature
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
     
     public init() {}
     
-    let defaultOffset = -30
-    
-    // MARK: - Enums
-    
-    public enum LoadKind {
-        case latest // initial/refresh
-        case older  // pagination
+    private enum CancelID: Hashable {
+        case observe
+        case triggers
+        case render
     }
     
     // MARK: - State
@@ -41,14 +40,32 @@ public struct QMSFeature: Reducer, Sendable {
         
         public let chatId: Int
         public var chat: QMSChat?
-        public var messages: [Message] = []
+        public var items: [QMSChatItem] = []
+        var scrollToBottomRequest = 0
+        public var outgoing: [QMSOutgoingMessage] = []
         
         var hasMoreOlderMessages = true
         var isLoadingMore = false
-        var isSending = false
         
         var draftText = ""
-        var draftSnapshot = ""
+        var isComposerFocused = false
+        var tagInsertion: QMSTagInsertion?
+        var bbPanel = BBPanelFeature.State(for: .qms)
+        var upload = UploadBoxFeature.State.qms
+        var isAttachmentsShown = false
+        var gallery: GalleryModel?
+        
+        var uploadedAttachments: [QMSOutgoingMessage.Attachment] {
+            upload.files.compactMap { file in
+                guard let id = file.serverId, file.uploadingError == nil else { return nil }
+                return QMSOutgoingMessage.Attachment(id: id, name: file.name)
+            }
+        }
+        
+        var canSend: Bool {
+            let hasText = !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return !upload.isAnyFileUploading && (hasText || !uploadedAttachments.isEmpty)
+        }
         
         public var title: String {
             if let chat {
@@ -76,17 +93,26 @@ public struct QMSFeature: Reducer, Sendable {
         case view(View)
         public enum View {
             case onAppear
-            case sendMessageButtonTapped(DraftMessage)
+            case sendMessageButtonTapped
+            case attachButtonTapped
+            case retryMessageTapped(UUID)
+            case discardMessageTapped(UUID)
             case loadMoreTriggered
             case urlTapped(URL)
+            case imageTapped(URL)
         }
         
         case `internal`(Internal)
         public enum Internal {
-            case loadChat
-            case chatLoaded(Result<QMSChat, any Error>, LoadKind)
-            case messageSendError(any Error)
+            case sync
+            case syncFinished(Result<Void, any Error>)
+            case olderLoaded(Result<Void, any Error>)
+            case snapshotUpdated(QMSDialogSnapshot)
+            case itemsBuilt([QMSChatItem])
         }
+        
+        case upload(UploadBoxFeature.Action)
+        case bbPanel(BBPanelFeature.Action)
         
         case delegate(Delegate)
         public enum Delegate {
@@ -97,7 +123,7 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
-    @Dependency(\.qmsClient) private var qmsClient
+    @Dependency(\.qmsStore) private var qmsStore
     @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.notificationCenter) private var notificationCenter
     @Dependency(\.notificationsClient) private var notificationsClient
@@ -107,57 +133,109 @@ public struct QMSFeature: Reducer, Sendable {
     public var body: some Reducer<State, Action> {
         BindingReducer()
         
+        Scope(state: \.upload, action: \.upload) {
+            UploadBoxFeature()
+        }
+        
+        Scope(state: \.bbPanel, action: \.bbPanel) {
+            BBPanelFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
-            case .alert, .delegate:
+            case let .bbPanel(.delegate(.tagTapped((open, close)))):
+                state.tagInsertion = QMSTagInsertion(
+                    id: (state.tagInsertion?.id ?? 0) + 1,
+                    open: open,
+                    close: close
+                )
+                state.isComposerFocused = true
+                return .none
+                
+            case .alert, .delegate, .upload, .bbPanel:
                 return .none
                 
             case .view(.onAppear):
+                // Called again after returning from pushed screens, cancelInFlight keeps effects from duplicating
                 return .merge([
-                    .send(.internal(.loadChat)),
-                    .run { send in
-                        for await _ in notificationCenter.notifications(named: .sceneBecomeActive) {
-                            await send(.internal(.loadChat))
-                        }
-                    },
-                    .run { [chatId = state.chatId] send in
-                        for await notification in notificationsClient.eventPublisher().values {
-                            if case let .qms(id) = notification, chatId == id {
-                                await send(.internal(.loadChat))
-                            }
+                    .run { [id = state.chatId] send in
+                        for await snapshot in await qmsStore.observe(dialogId: id) {
+                            await send(.internal(.snapshotUpdated(snapshot)))
                         }
                     }
+                    .cancellable(id: CancelID.observe, cancelInFlight: true),
+                    
+                    .send(.internal(.sync)),
+                    
+                    .merge(
+                        .run { send in
+                            for await _ in notificationCenter.notifications(named: .sceneBecomeActive) {
+                                await send(.internal(.sync))
+                            }
+                        },
+                        .run { [chatId = state.chatId] send in
+                            for await notification in notificationsClient.eventPublisher().values {
+                                if case let .qms(id) = notification, chatId == id {
+                                    await send(.internal(.sync))
+                                }
+                            }
+                        }
+                    )
+                    .cancellable(id: CancelID.triggers, cancelInFlight: true)
                 ])
                 
-            case let .view(.sendMessageButtonTapped(draftMessage)):
-                guard !state.isSending, !draftMessage.text.isEmpty else { return .none }
+            case .view(.sendMessageButtonTapped):
+                guard state.canSend else { return .none }
+                let text = state.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+                let attachments = state.uploadedAttachments
                 
                 state.draftText = ""
-                state.draftSnapshot = draftMessage.text
-                state.isSending = true
+                state.upload = .qms
+                state.isAttachmentsShown = false
+                state.scrollToBottomRequest += 1
                 
-                return .run { [chatId = state.chatId, message = draftMessage.text] send in
-                    try await qmsClient.sendMessage(chatId: chatId, message: message)
-                } catch: { error, send in
-                    await send(.internal(.messageSendError(error)))
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.send(dialogId: chatId, text: text, attachments: attachments)
+                }
+                
+            case .view(.attachButtonTapped):
+                state.isAttachmentsShown.toggle()
+                return .none
+                
+            case let .view(.retryMessageTapped(id)):
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.retry(dialogId: chatId, messageId: id)
+                }
+                
+            case let .view(.discardMessageTapped(id)):
+                return .run { [chatId = state.chatId] _ in
+                    await qmsStore.discard(dialogId: chatId, messageId: id)
                 }
                 
             case .view(.loadMoreTriggered):
-                guard !state.isLoadingMore else { return .none }
-                guard state.hasMoreOlderMessages else { return .none }
-                guard (state.chat?.totalCount ?? defaultOffset) > abs(defaultOffset) else { return .none }
+                guard !state.isLoadingMore, state.hasMoreOlderMessages else { return .none }
                 state.isLoadingMore = true
-                return .run { [id = state.chatId, chat = state.chat] send in
-                    let lastMessageId = chat?.messages.first?.id ?? 0
-                    let result = await Result { try await qmsClient.loadChat(id, lastMessageId, defaultOffset) }
-                    await send(.internal(.chatLoaded(result, .older)))
-                }
+                return .merge(
+                    buildItems(state),
+                    .run { [id = state.chatId] send in
+                        let result = await Result { try await qmsStore.loadOlder(dialogId: id) }
+                        await send(.internal(.olderLoaded(result)))
+                    }
+                )
                 
-            case let .internal(.messageSendError(error)):
-                state.isSending = false
-                state.draftText = state.draftSnapshot
-                state.alert = .somethingWentWrong
-                analyticsClient.capture(error)
+            case let .view(.imageTapped(url)):
+                // Whole dialog goes to the gallery so it can be swiped through
+                let images = (state.chat?.messages ?? [])
+                    .flatMap(\.attachments)
+                    .compactMap { attachment -> (id: Int, url: URL)? in
+                        guard attachment.type == .image, let metadata = attachment.metadata else { return nil }
+                        return (attachment.id, metadata.url)
+                    }
+                if let index = images.firstIndex(where: { $0.url == url }) {
+                    state.gallery = GalleryModel(urls: images.map(\.url), ids: images.map(\.id), selectedId: index)
+                } else {
+                    state.gallery = GalleryModel(urls: [url], selectedId: 0)
+                }
                 return .none
                 
             case let .view(.urlTapped(url)):
@@ -184,55 +262,44 @@ public struct QMSFeature: Reducer, Sendable {
                     await send(.delegate(.handleUrl(url)))
                 }
                 
-            case .internal(.loadChat):
+            case .internal(.sync):
                 return .run { [id = state.chatId] send in
-                    let result = await Result { try await qmsClient.loadChat(id, 0, defaultOffset) }
-                    await send(.internal(.chatLoaded(result, .latest)))
+                    let result = await Result { try await qmsStore.sync(dialogId: id) }
+                    await send(.internal(.syncFinished(result)))
+                    
+                    // Don't mark as read what the user hasn't seen
+                    guard case .success = result, let snapshot = await qmsStore.snapshot(dialogId: id) else { return }
+                    await notificationsClient.removeNotifications(ids: [id])
+                    await send(.delegate(.fullyRead(snapshot.chat.partnerId)))
                 }
                 
-            case let .internal(.chatLoaded(result, loadKind)):
-                state.draftSnapshot = ""
-                state.isSending = false
-                state.isLoadingMore = false
-                
-                switch result {
-                case let .success(chat):
-                    let existingRemote = state.chat?.messages ?? []
-                    let mergeResult = mergeRemoteMessages(
-                        existing: existingRemote,
-                        incoming: chat.messages,
-                        loadKind: loadKind
-                    )
-                    
-                    var mergedChat = chat
-                    mergedChat.messages = mergeResult.messages
-                    
-                    state.messages = makeLocalMessages(
-                        from: mergeResult.messages,
-                        chat: mergedChat,
-                        currentUserId: state.userSession!.userId
-                    )
-                    state.chat = mergedChat
-                    
-                    if mergeResult.messages.count >= chat.totalCount {
-                        state.hasMoreOlderMessages = false
-                    } else if loadKind == .older, mergeResult.uniqueIncomingCount == 0 {
-                        state.hasMoreOlderMessages = false
-                    } else {
-                        state.hasMoreOlderMessages = true
-                    }
-                    
-                case let .failure(error):
+            case let .internal(.syncFinished(result)):
+                if case let .failure(error) = result {
                     analyticsClient.capture(error)
-                    state.alert = .somethingWentWrong
+                    // Background refresh failures don't deserve an alert while the chat is on screen
+                    if state.chat == nil {
+                        state.alert = .somethingWentWrong
+                    }
                 }
-                
                 analyticsClient.reportFullyDisplayed()
-                return .run { [userId = state.chat!.partnerId] send in
-                    let ids = (try? result.get().id).map { [$0] } ?? []
-                    await notificationsClient.removeNotifications(ids: ids)
-                    await send(.delegate(.fullyRead(userId)))
+                return .none
+                
+            case let .internal(.olderLoaded(result)):
+                state.isLoadingMore = false
+                if case let .failure(error) = result {
+                    analyticsClient.capture(error)
                 }
+                return buildItems(state)
+                
+            case let .internal(.snapshotUpdated(snapshot)):
+                state.chat = snapshot.chat
+                state.hasMoreOlderMessages = snapshot.hasMoreOlder
+                state.outgoing = snapshot.outgoing
+                return buildItems(state)
+                
+            case let .internal(.itemsBuilt(items)):
+                state.items = items
+                return .none
                 
             case .binding:
                 return .none
@@ -246,74 +313,32 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Shared Logic
     
-    private struct RemoteMergeResult {
-        let messages: [QMSMessage]
-        let uniqueIncomingCount: Int
-    }
-    
-    private func mergeRemoteMessages(
-        existing: [QMSMessage],
-        incoming: [QMSMessage],
-        loadKind _: LoadKind
-    ) -> RemoteMergeResult {
-        let existingIds = Set(existing.map(\.id))
-        var seenIncomingIds = Set<Int>()
-        var uniqueIncomingCount = 0
-        
-        for message in incoming {
-            if !existingIds.contains(message.id), seenIncomingIds.insert(message.id).inserted {
-                uniqueIncomingCount += 1
-            }
-        }
-        
-        var messagesById = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
-        for message in incoming {
-            messagesById[message.id] = message
-        }
-        
-        let mergedMessages = messagesById.values.sorted {
-            if $0.date == $1.date {
-                return $0.id < $1.id
-            }
-            return $0.date < $1.date
-        }
-        
-        return RemoteMergeResult(messages: mergedMessages, uniqueIncomingCount: uniqueIncomingCount)
-    }
-    
-    private func makeLocalMessages(
-        from remoteMessages: [QMSMessage],
-        chat: QMSChat,
-        currentUserId: Int
-    ) -> [Message] {
-        var localMessages = remoteMessages.map { remoteMessage in
-            let isCurrentUser = currentUserId == remoteMessage.senderId
-            let user = User(
-                id: String(remoteMessage.senderId),
-                name: isCurrentUser ? "You" : chat.partnerName,
-                avatarURL: isCurrentUser ? nil : chat.avatarUrl ?? Links.defaultQMSAvatar,
-                isCurrentUser: isCurrentUser
+    // Off the main thread, rendering BB of new messages takes a while
+    private func buildItems(_ state: State) -> Effect<Action> {
+        guard let chat = state.chat else { return .none }
+        return .run { [
+            userId = state.userSession?.userId ?? 0,
+            isLoadingOlder = state.isLoadingMore,
+            outgoing = state.outgoing
+        ] send in
+            let items = QMSChatItemsBuilder.build(
+                messages: chat.messages,
+                outgoing: outgoing,
+                chat: chat,
+                currentUserId: userId,
+                isLoadingOlder: isLoadingOlder,
+                render: QMSMessageRenderer.shared.render(_:)
             )
-            
-            return Message(
-                id: String(remoteMessage.id),
-                user: user,
-                status: .none,
-                createdAt: remoteMessage.date,
-                text: remoteMessage.processedText
-            )
+            await send(.internal(.itemsBuilt(items)))
         }
-        
-        for index in localMessages.indices {
-            guard localMessages[index].user.isCurrentUser else { continue }
-            localMessages[index].status = .read
-        }
-        
-        for index in localMessages.indices.suffix(chat.unreadCount) {
-            guard localMessages[index].user.isCurrentUser else { continue }
-            localMessages[index].status = .sent
-        }
-        
-        return localMessages
+        .cancellable(id: CancelID.render, cancelInFlight: true)
     }
+}
+
+private extension UploadBoxFeature.State {
+    static var qms: Self {
+        var state = UploadBoxFeature.State(type: .bbPanel)
+        state.isQms = true
+        return state
     }
+}
