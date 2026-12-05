@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import BBPanelFeature
 import ComposableArchitecture
 import GalleryFeature
 import APIClient
@@ -47,6 +48,9 @@ public struct QMSFeature: Reducer, Sendable {
         var isLoadingMore = false
         
         var draftText = ""
+        var isComposerFocused = false
+        var tagInsertion: QMSTagInsertion?
+        var bbPanel = BBPanelFeature.State(for: .qms)
         var upload = UploadBoxFeature.State.qms
         var isAttachmentsShown = false
         var gallery: GalleryModel?
@@ -108,6 +112,7 @@ public struct QMSFeature: Reducer, Sendable {
         }
         
         case upload(UploadBoxFeature.Action)
+        case bbPanel(BBPanelFeature.Action)
         
         case delegate(Delegate)
         public enum Delegate {
@@ -132,9 +137,22 @@ public struct QMSFeature: Reducer, Sendable {
             UploadBoxFeature()
         }
         
+        Scope(state: \.bbPanel, action: \.bbPanel) {
+            BBPanelFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
-            case .alert, .delegate, .upload:
+            case let .bbPanel(.delegate(.tagTapped((open, close)))):
+                state.tagInsertion = QMSTagInsertion(
+                    id: (state.tagInsertion?.id ?? 0) + 1,
+                    open: open,
+                    close: close
+                )
+                state.isComposerFocused = true
+                return .none
+                
+            case .alert, .delegate, .upload, .bbPanel:
                 return .none
                 
             case .view(.onAppear):
