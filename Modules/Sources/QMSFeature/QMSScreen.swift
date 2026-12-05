@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import BBPanelFeature
 import ComposableArchitecture
 import SharedUI
 import SFSafeSymbols
@@ -100,64 +101,95 @@ public struct QMSScreen: View {
                     .padding(.top, 8)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            
+
             HStack(alignment: .bottom, spacing: 8) {
-                Button {
-                    send(.attachButtonTapped)
-                } label: {
-                    Image(systemSymbol: .paperclip)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Color(.Theme.primary))
-                        .frame(width: 40, height: 40)
-                        .overlay(alignment: .topTrailing) {
-                            let count = store.upload.files.count
-                            if count > 0 {
-                                Text(count, format: .number)
-                                    .font(.caption2.bold())
-                                    .foregroundStyle(.white)
-                                    .padding(4)
-                                    .background(Color(.Theme.primary), in: Circle())
-                            }
-                        }
-                }
-                .accessibilityLabel(Text("Attach files", bundle: .module))
-                
-                TextField(
-                    String(""),
-                    text: $store.draftText,
-                    prompt: Text("qms.textfield.placeholder", bundle: .module),
-                    axis: .vertical
-                )
-                .lineLimit(1...6)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(Color(.Background.quaternary), in: .rect(cornerRadius: 20))
-                
-                Button {
-                    send(.sendMessageButtonTapped)
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(Color(.Theme.primary))
-                        if store.upload.isAnyFileUploading {
-                            ProgressView()
-                                .tint(.white)
-                        } else {
-                            Image(systemSymbol: .arrowUp)
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 40, height: 40)
-                    .opacity(store.canSend || store.upload.isAnyFileUploading ? 1 : 0.5)
-                }
-                .disabled(!store.canSend)
+                AttachButton()
+                Composer()
+                SendButton()
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+
+            // Under the field: above it the selection edit menu would cover the buttons
+            if store.isComposerFocused {
+                FormattingPanel()
+            }
         }
         .animation(.default, value: store.isAttachmentsShown)
+        .animation(.default, value: store.isComposerFocused)
         .animation(.default, value: store.upload.isAnyFileUploading)
+    }
+
+    private func AttachButton() -> some View {
+        Button {
+            send(.attachButtonTapped)
+        } label: {
+            Image(systemSymbol: .paperclip)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Color(.Theme.primary))
+                .frame(width: 40, height: 40)
+                .overlay(alignment: .topTrailing) {
+                    let count = store.upload.files.count
+                    if count > 0 {
+                        Text(count, format: .number)
+                            .font(.caption2.bold())
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(Color(.Theme.primary), in: Circle())
+                    }
+                }
+        }
+        .accessibilityLabel(Text("Attach files", bundle: .module))
+    }
+
+    private func Composer() -> some View {
+        QMSComposerTextView(
+            text: $store.draftText,
+            isFocused: $store.isComposerFocused,
+            tagInsertion: store.tagInsertion,
+            placeholder: String(localized: "qms.textfield.placeholder", bundle: .module)
+        )
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color(.Background.quaternary), in: .rect(cornerRadius: 20))
+        // The text view covers only its lines, the padding around them should focus too
+        .contentShape(.rect(cornerRadius: 20))
+        .onTapGesture {
+            store.isComposerFocused = true
+        }
+    }
+
+    private func SendButton() -> some View {
+        Button {
+            send(.sendMessageButtonTapped)
+        } label: {
+            ZStack {
+                Circle()
+                    .fill(Color(.Theme.primary))
+                if store.upload.isAnyFileUploading {
+                    ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemSymbol: .arrowUp)
+                        .font(.body.weight(.bold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .opacity(store.canSend || store.upload.isAnyFileUploading ? 1 : 0.5)
+        }
+        .disabled(!store.canSend)
+    }
+
+    private func FormattingPanel() -> some View {
+        BBPanelView(
+            store: store.scope(state: \.bbPanel, action: \.bbPanel),
+            backgroundColor: Color(.Background.quaternary)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .transition(.opacity)
     }
 }
 

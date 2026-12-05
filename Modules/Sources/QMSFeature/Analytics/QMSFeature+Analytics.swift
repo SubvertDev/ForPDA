@@ -20,7 +20,7 @@ extension QMSFeature {
             Reduce<State, Action> { state, action in
                 switch action {
                 case .view(.onAppear), .view(.attachButtonTapped), .view(.retryMessageTapped),
-                     .view(.discardMessageTapped), .view(.imageTapped), .internal, .delegate, .binding, .alert, .upload:
+                     .view(.discardMessageTapped), .view(.imageTapped), .internal, .delegate, .binding, .alert, .upload, .bbPanel:
                     break
                     
                 case .view(.sendMessageButtonTapped):
