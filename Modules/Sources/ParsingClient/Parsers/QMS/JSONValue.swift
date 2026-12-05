@@ -1,11 +1,13 @@
 //
 //  JSONValue.swift
-//  ParsingClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import Foundation
 
-/// Any JSON value, used for parts of positional responses that are parsed by legacy `[Any]` based parsers.
+/// Lets `Decodable` responses hand nested parts over to the older `[Any]` based parsers.
 enum JSONValue: Decodable, Equatable, Sendable {
     case null
     case bool(Bool)
@@ -34,7 +36,7 @@ enum JSONValue: Decodable, Equatable, Sendable {
         }
     }
 
-    /// Value in the same shape `JSONSerialization` produces.
+    /// Same shape as `JSONSerialization` produces
     var anyValue: Any {
         switch self {
         case .null:              return NSNull()
@@ -48,7 +50,6 @@ enum JSONValue: Decodable, Equatable, Sendable {
     }
 }
 
-/// Element of a positional array that is not used.
 struct SkippedValue: Decodable {
     init(from decoder: any Decoder) throws {
         _ = try decoder.singleValueContainer().decode(JSONValue.self)
@@ -72,7 +73,6 @@ extension UnkeyedDecodingContainer {
 }
 
 extension JSONDecoder {
-    /// Decodes API response string, wrapping any failure into `ParsingError`.
     static func decodeResponse<T: Decodable>(_ type: T.Type, from string: String) throws -> T {
         guard let data = string.data(using: .utf8) else {
             throw ParsingError.failedToCreateDataFromString

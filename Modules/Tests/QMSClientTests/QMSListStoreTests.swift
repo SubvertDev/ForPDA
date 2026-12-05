@@ -1,6 +1,8 @@
 //
 //  QMSListStoreTests.swift
-//  QMSClientTests
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import ConcurrencyExtras

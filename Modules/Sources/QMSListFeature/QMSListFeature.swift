@@ -37,7 +37,7 @@ public struct QMSListFeature: Reducer, Sendable {
         public var qms: QMSList?
         var goTo: Int?
         var didHandleGoTo = false
-        /// Partners whose dialogs are shown, by user id so it survives list reordering
+        // By user id, not index, the list gets reordered on every new message
         var expandedUserIds: Set<Int> = []
         var pendingUserLoads: [Int: Int] = [:]
         
@@ -149,7 +149,7 @@ public struct QMSListFeature: Reducer, Sendable {
                 // MARK: - View
                 
             case .view(.onAppear):
-                // onAppear fires again when returning from a chat, long-running effects are restarted, not duplicated
+                // Called again after returning from a chat, cancelInFlight keeps effects from duplicating
                 return .merge(
                     .run { send in
                         for await list in await qmsListStore.observe() {
@@ -182,7 +182,7 @@ public struct QMSListFeature: Reducer, Sendable {
             case let .view(.userExpansionChanged(userId, isExpanded)):
                 if isExpanded {
                     state.expandedUserIds.insert(userId)
-                    // Dialogs are refreshed on every expand, cached ones are shown meanwhile
+                    // Cached dialogs are shown while fresh ones load
                     return userId == 0 ? .none : .send(.internal(.loadUser(userId)))
                 } else {
                     state.expandedUserIds.remove(userId)
@@ -258,7 +258,6 @@ public struct QMSListFeature: Reducer, Sendable {
             case let .internal(.qmsLoaded(result)):
                 if case let .failure(error) = result {
                     analyticsClient.capture(error)
-                    // Cached list stays on screen if refresh failed
                     if state.qms == nil {
                         state.viewState = .error
                     }
@@ -289,7 +288,6 @@ public struct QMSListFeature: Reducer, Sendable {
                 } else {
                     state.pendingUserLoads.removeValue(forKey: userId)
                 }
-                // Failure of one partner's dialogs doesn't break the whole list
                 if case let .failure(error) = result {
                     analyticsClient.capture(error)
                 }

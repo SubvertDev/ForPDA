@@ -1,15 +1,16 @@
 //
 //  QMSDialogCache.swift
-//  QMSClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
-import Dependencies
+import ComposableArchitecture
 import Foundation
 import Models
 import PersistenceKeys
-import ComposableArchitecture
 
-/// Disk storage of dialog snapshots, one file per dialog in a folder of the current user.
+/// One file per dialog in a folder of the current user.
 public struct QMSDialogCache: Sendable {
     public var load: @Sendable (_ dialogId: Int) async -> QMSDialogSnapshot?
     public var save: @Sendable (_ snapshot: QMSDialogSnapshot) async -> Void
@@ -28,7 +29,6 @@ public struct QMSDialogCache: Sendable {
 
 extension QMSDialogCache {
 
-    /// How many newest messages of a dialog are kept on disk
     static let maxStoredMessages = 300
 
     public static var liveValue: QMSDialogCache {
@@ -39,7 +39,6 @@ extension QMSDialogCache {
         }
     }
 
-    /// - Parameter userId: current user, nothing is read or written without it
     static func files(root: URL, userId: @escaping @Sendable () -> Int?) -> QMSDialogCache {
         let storage = FileStorage(root: root)
         return QMSDialogCache(
@@ -72,7 +71,7 @@ extension QMSDialogCache {
     }
 }
 
-/// Serializes disk access so writes of the same dialog never interleave.
+// Actor so that writes of the same dialog never interleave
 private actor FileStorage {
     let root: URL
 
@@ -84,7 +83,7 @@ private actor FileStorage {
         let url = fileURL(userId: userId, dialogId: dialogId)
         guard let data = try? Data(contentsOf: url) else { return nil }
         guard let snapshot = try? JSONDecoder().decode(QMSDialogSnapshot.self, from: data) else {
-            // Outdated format or broken file, it will be rewritten on next sync
+            // Outdated format or broken file, sync will write a new one
             try? FileManager.default.removeItem(at: url)
             return nil
         }
@@ -100,7 +99,7 @@ private actor FileStorage {
             )
             try JSONEncoder().encode(snapshot).write(to: url, options: .atomic)
         } catch {
-            // Cache is optional, the dialog is loaded from network anyway
+            // Not critical, the dialog is loaded from network anyway
         }
     }
 

@@ -1,30 +1,26 @@
 //
 //  QMSDialogMerge.swift
-//  QMSClient
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import Foundation
 import Models
 
-/// Pure merge logic of a dialog page into already known messages.
 enum QMSDialogMerge {
 
     enum PageKind: Equatable, Sendable {
-        /// Newest messages of the dialog
         case latest
-        /// Messages older than the oldest known message
         case older
     }
 
     struct Result: Equatable {
-        /// Messages sorted from oldest to newest, unique by id
         let messages: [QMSMessage]
-        /// Count of messages from the page that were not known before
+        /// How many messages of the page were not known before
         let newCount: Int
     }
 
-    /// - Parameters:
-    ///   - pageSize: requested page size, used to detect a gap between known messages and the latest page
     static func merge(
         existing: [QMSMessage],
         page: [QMSMessage],
@@ -33,8 +29,9 @@ enum QMSDialogMerge {
     ) -> Result {
         var base = existing
 
-        // Latest page is full and doesn't touch known messages, so there may be
-        // unknown messages in between. Drop known ones to never show a hole.
+        // A full latest page that doesn't overlap known messages means there may be
+        // a gap between them. Better to drop the old ones than to show a hole.
+        // Pagination will load them again.
         if kind == .latest,
            page.count >= pageSize,
            let oldestInPage = page.map(\.id).min(),
