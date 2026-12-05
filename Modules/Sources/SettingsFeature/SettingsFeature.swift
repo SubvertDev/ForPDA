@@ -123,6 +123,7 @@ public struct SettingsFeature: Reducer, Sendable {
     @Dependency(\.analyticsClient) var analyticsClient
     @Dependency(\.cacheClient) var cacheClient
     @Dependency(\.qmsStore) var qmsStore
+    @Dependency(\.qmsListStore) var qmsListStore
     @Dependency(\.openURL) var openURL
     
     // MARK: - Body
@@ -186,6 +187,7 @@ public struct SettingsFeature: Reducer, Sendable {
                     do {
                         try await cacheClient.removeAll()
                         await qmsStore.removeAll()
+                        await qmsListStore.removeAll()
                     } catch {
                         await send(._somethingWentWrong(error))
                     }

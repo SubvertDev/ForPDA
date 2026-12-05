@@ -509,7 +509,6 @@ let project = Project(
                 name: "QMSListFeature",
                 dependencies: [
                     .Internal.AnalyticsClient,
-                    .Internal.CacheClient,
                     .Internal.CreateChatFeature,
                     .Internal.Models,
                     .Internal.NotificationsClient,

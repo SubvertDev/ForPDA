@@ -47,6 +47,9 @@ extension QMSListFeature {
                 case .view(.userRowTapped):
                     analytics.log(QMSListEvent.userTapped(isExpandable: true))
                     
+                case .view(.userExpansionChanged):
+                    break
+                    
                 case let .view(.userContextMenu(userContextAction, _)):
                     switch userContextAction {
                     case .createChatButtonTapped:

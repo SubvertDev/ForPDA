@@ -5,7 +5,6 @@
 //  Created by Ilia Lubianoi on 17.11.2024.
 //
 
-import CacheClient
 import CreateChatFeature
 import ComposableArchitecture
 import Foundation
@@ -37,7 +36,9 @@ public struct QMSListFeature: Reducer, Sendable {
         var viewState: ViewState
         public var qms: QMSList?
         var goTo: Int?
-        var expandedGroups: [Bool] = []
+        var didHandleGoTo = false
+        /// Partners whose dialogs are shown, by user id so it survives list reordering
+        var expandedUserIds: Set<Int> = []
         var pendingUserLoads: [Int: Int] = [:]
         
         public init(
@@ -72,6 +73,7 @@ public struct QMSListFeature: Reducer, Sendable {
             case onAppear
             case onRefresh
             case userRowTapped(Int)
+            case userExpansionChanged(Int, Bool)
             case userContextMenu(UserContextMenu, QMSUser)
             case chatRowTapped(Int)
             case chatContextMenu(ChatContextMenu, Int, Int) // ChatID, UserID
@@ -91,9 +93,10 @@ public struct QMSListFeature: Reducer, Sendable {
         public enum Internal {
             case loadQMS
             case loadQMSAfterChatCreated(userId: Int)
-            case qmsLoaded(Result<QMSList, any Error>)
+            case qmsLoaded(Result<Void, any Error>)
+            case listUpdated(QMSList)
             case loadUser(_ id: Int)
-            case userLoaded(userId: Int, Result<QMSUser, any Error>)
+            case userLoaded(userId: Int, Result<Void, any Error>)
         }
         
         case delegate(Delegate)
@@ -107,31 +110,18 @@ public struct QMSListFeature: Reducer, Sendable {
     
     @Dependency(\.notificationsClient) private var notificationsClient
     @Dependency(\.analyticsClient) private var analyticsClient
-    @Dependency(\.cacheClient) private var cacheClient
     @Dependency(\.qmsClient) private var qmsClient
+    @Dependency(\.qmsListStore) private var qmsListStore
+    
+    private enum CancelID: Hashable {
+        case observe
+        case unread
+    }
     
     // MARK: - Body
     
     public var body: some Reducer<State, Action> {
         BindingReducer()
-            .onChange(of: \.expandedGroups) { oldState, state in
-                    .run { [after = state.expandedGroups, qms = state.qms] send in
-                        func changedIndex(before: [Bool], after: [Bool]) -> Int? {
-                            guard before.count == after.count else { return nil }
-                            for index in before.indices {
-                                if before[index] == false && after[index] == true {
-                                    return index
-                                }
-                            }
-                            return nil
-                        }
-                        if let index = changedIndex(before: oldState, after: after),
-                           let userId = qms?.users[index].userId,
-                           userId != 0 {
-                            await send(.internal(.loadUser(userId)))
-                        }
-                    }
-            }
         
         Reduce<State, Action> { state, action in
             switch action {
@@ -159,30 +149,44 @@ public struct QMSListFeature: Reducer, Sendable {
                 // MARK: - View
                 
             case .view(.onAppear):
-                return .run { send in
-                    await send(.internal(.loadQMS))
-                    
-                    // TODO: Does this cancel on feature removal?
-                    for await unread in notificationsClient.unreadPublisher().values.dropFirst() {
-                        guard unread.qmsUnreadCount > 0 else { continue }
-                        await send(.internal(.loadQMS))
+                // onAppear fires again when returning from a chat, long-running effects are restarted, not duplicated
+                return .merge(
+                    .run { send in
+                        for await list in await qmsListStore.observe() {
+                            await send(.internal(.listUpdated(list)))
+                        }
                     }
-                }
+                    .cancellable(id: CancelID.observe, cancelInFlight: true),
+                    
+                    .send(.internal(.loadQMS)),
+                    
+                    .run { send in
+                        for await unread in notificationsClient.unreadPublisher().values.dropFirst() {
+                            guard unread.qmsUnreadCount > 0 else { continue }
+                            await send(.internal(.loadQMS))
+                        }
+                    }
+                    .cancellable(id: CancelID.unread, cancelInFlight: true)
+                )
                 
             case .view(.onRefresh):
                 return .run { send in
-                    await send(.internal(.loadQMS))
+                    let result = await Result { try await qmsListStore.sync() }
+                    await send(.internal(.qmsLoaded(result)))
                 }
                 
             case let .view(.userRowTapped(userId)):
-                guard let qms = state.qms else { return .none }
-                guard let index = qms.users.firstIndex(where: { $0.id == userId }) else { return .none }
+                let isExpanded = state.expandedUserIds.contains(userId)
+                return .send(.view(.userExpansionChanged(userId, !isExpanded)))
                 
-                state.expandedGroups[index].toggle()
-                
-                return .run { send in
-                    guard userId != 0 else { return }
-                    await send(.internal(.loadUser(userId)))
+            case let .view(.userExpansionChanged(userId, isExpanded)):
+                if isExpanded {
+                    state.expandedUserIds.insert(userId)
+                    // Dialogs are refreshed on every expand, cached ones are shown meanwhile
+                    return userId == 0 ? .none : .send(.internal(.loadUser(userId)))
+                } else {
+                    state.expandedUserIds.remove(userId)
+                    return .none
                 }
                 
             case let .view(.userContextMenu(userContextAction, user)):
@@ -239,57 +243,43 @@ public struct QMSListFeature: Reducer, Sendable {
                 
             case .internal(.loadQMS):
                 return .run { send in
-                    let result = await Result { try await qmsClient.loadChatList() }
+                    let result = await Result { try await qmsListStore.sync() }
                     await send(.internal(.qmsLoaded(result)))
                 }
 
             case let .internal(.loadQMSAfterChatCreated(userId)):
                 return .run { send in
-                    let qmsResult = await Result { try await qmsClient.loadChatList() }
-                    await send(.internal(.qmsLoaded(qmsResult)))
-
-                    guard case .success = qmsResult else { return }
+                    let result = await Result { try await qmsListStore.sync() }
+                    await send(.internal(.qmsLoaded(result)))
+                    guard case .success = result else { return }
                     await send(.internal(.loadUser(userId)))
                 }
                 
             case let .internal(.qmsLoaded(result)):
-                switch result {
-                case let .success(qms):
-                    var qms = qms
-                    // customDump(qms)
-                    
-                    if state.expandedGroups.count != qms.users.count {
-                        let previousExpandedGroups = state.expandedGroups
-                        state.expandedGroups = qms.users.indices.map { index in
-                            previousExpandedGroups.indices.contains(index) ? previousExpandedGroups[index] : false
-                        }
+                if case let .failure(error) = result {
+                    analyticsClient.capture(error)
+                    // Cached list stays on screen if refresh failed
+                    if state.qms == nil {
+                        state.viewState = .error
                     }
-                    
-                    for (index, user) in qms.users.enumerated() where user.chats.isEmpty {
-                        if let cachedChats = cacheClient.getQMSChats(user.id) {
-                            qms.users[index].chats = cachedChats
-                        }
-                    }
-                    
-                    state.qms = qms
-                    state.viewState = qms.users.isEmpty ? .empty : .loaded(qms)
-                    
-                    if let goTo = state.goTo, let index = qms.users.firstIndex(where: { $0.id == goTo }) {
-                        state.expandedGroups[index] = true
-                        return .send(.internal(.loadUser(goTo)))
-                    }
-                    
-                case let .failure(error):
-                    print(error)
-                    state.viewState = .error
                 }
                 analyticsClient.reportFullyDisplayed()
+                return .none
+                
+            case let .internal(.listUpdated(qms)):
+                state.qms = qms
+                state.viewState = qms.users.isEmpty ? .empty : .loaded(qms)
+                
+                if !state.didHandleGoTo, let goTo = state.goTo, qms.users.contains(where: { $0.id == goTo }) {
+                    state.didHandleGoTo = true
+                    return .send(.view(.userExpansionChanged(goTo, true)))
+                }
                 return .none
                 
             case let .internal(.loadUser(userId)):
                 state.pendingUserLoads[userId, default: 0] += 1
                 return .run { send in
-                    let result = await Result { try await qmsClient.loadUser(id: userId) }
+                    let result = await Result { try await qmsListStore.loadDialogs(userId: userId) }
                     await send(.internal(.userLoaded(userId: userId, result)))
                 }
                 
@@ -299,20 +289,9 @@ public struct QMSListFeature: Reducer, Sendable {
                 } else {
                     state.pendingUserLoads.removeValue(forKey: userId)
                 }
-
-                switch result {
-                case let .success(user):
-                    if var qms = state.qms,
-                       let index = qms.users.firstIndex(where: { $0.id == user.id }) {
-                        qms.users[index].chats = user.chats.sorted(by: { $0.lastMessageDate > $1.lastMessageDate })
-                        state.qms = qms
-                        cacheClient.setQMSChats(qms.users[index].id, user.chats)
-                        state.viewState = .loaded(qms)
-                    }
-                    
-                case let .failure(error):
-                    print(error)
-                    state.viewState = .error
+                // Failure of one partner's dialogs doesn't break the whole list
+                if case let .failure(error) = result {
+                    analyticsClient.capture(error)
                 }
                 return .none
                 
