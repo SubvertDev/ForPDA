@@ -10,6 +10,7 @@ import ComposableArchitecture
 import SharedUI
 import SFSafeSymbols
 import UploadBoxFeature
+import GalleryFeature
 
 @ViewAction(for: QMSFeature.self)
 public struct QMSScreen: View {
@@ -42,6 +43,7 @@ public struct QMSScreen: View {
                             background: backgroundColors.primary,
                             onLoadOlder: { send(.loadMoreTriggered) },
                             onURL: { send(.urlTapped($0)) },
+                            onImage: { send(.imageTapped($0)) },
                             onAtBottomChanged: { isAtBottom = $0 },
                             onRetry: { send(.retryMessageTapped($0)) },
                             onDiscard: { send(.discardMessageTapped($0)) }
@@ -63,6 +65,9 @@ public struct QMSScreen: View {
             .navigationTitle(store.title)
             ._toolbarTitleDisplayMode(.inline)
             .alert($store.scope(\.$alert, action: \.alert))
+            .fullScreenCover(item: $store.gallery) { model in
+                TabViewGallery(model: model)
+            }
             .onAppear {
                 send(.onAppear)
             }
