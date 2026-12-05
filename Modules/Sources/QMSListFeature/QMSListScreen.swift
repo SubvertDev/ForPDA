@@ -41,9 +41,12 @@ public struct QMSListScreen: View {
                     case let .loaded(qms):
                         ScrollViewReader { proxy in
                             QMSList {
-                                ForEach(Array(qms.users.enumerated()), id: \.1) { index, user in
+                                ForEach(qms.users) { user in
                                     WithPerceptionTracking {
-                                        DisclosureGroup(isExpanded: $store.expandedGroups[index]) {
+                                        DisclosureGroup(isExpanded: Binding(
+                                            get: { store.expandedUserIds.contains(user.id) },
+                                            set: { send(.userExpansionChanged(user.id, $0)) }
+                                        )) {
                                             ExpandedUserContent(user)
                                         } label: {
                                             UserRow(user)
