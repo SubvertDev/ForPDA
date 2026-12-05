@@ -522,6 +522,7 @@ let project = Project(
                     .Internal.APIClient,
                     .Internal.AnalyticsClient,
                     .Internal.BBBuilder,
+                    .Internal.GalleryFeature,
                     .Internal.Models,
                     .Internal.NotificationsClient,
                     .Internal.PersistenceKeys,

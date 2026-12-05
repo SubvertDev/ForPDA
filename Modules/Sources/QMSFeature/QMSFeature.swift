@@ -7,6 +7,7 @@
 
 import Foundation
 import ComposableArchitecture
+import GalleryFeature
 import APIClient
 import QMSClient
 import PersistenceKeys
@@ -38,12 +39,8 @@ public struct QMSFeature: Reducer, Sendable {
         
         public let chatId: Int
         public var chat: QMSChat?
-        /// Feed rows, built in background from `chat`
         public var items: [QMSChatItem] = []
-        /// Incremented to scroll the feed to the newest message
         var scrollToBottomRequest = 0
-        
-        /// Messages sent from this device and not confirmed by the server yet
         public var outgoing: [QMSOutgoingMessage] = []
         
         var hasMoreOlderMessages = true
@@ -52,6 +49,7 @@ public struct QMSFeature: Reducer, Sendable {
         var draftText = ""
         var upload = UploadBoxFeature.State.qms
         var isAttachmentsShown = false
+        var gallery: GalleryModel?
         
         var uploadedAttachments: [QMSOutgoingMessage.Attachment] {
             upload.files.compactMap { file in
@@ -97,6 +95,7 @@ public struct QMSFeature: Reducer, Sendable {
             case discardMessageTapped(UUID)
             case loadMoreTriggered
             case urlTapped(URL)
+            case imageTapped(URL)
         }
         
         case `internal`(Internal)
@@ -119,7 +118,6 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
-    @Dependency(\.qmsClient) private var qmsClient
     @Dependency(\.qmsStore) private var qmsStore
     @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.notificationCenter) private var notificationCenter
@@ -140,7 +138,7 @@ public struct QMSFeature: Reducer, Sendable {
                 return .none
                 
             case .view(.onAppear):
-                // onAppear fires again when returning from pushed screens, so long-running effects are restarted, not duplicated
+                // Called again after returning from pushed screens, cancelInFlight keeps effects from duplicating
                 return .merge([
                     .run { [id = state.chatId] send in
                         for await snapshot in await qmsStore.observe(dialogId: id) {
@@ -173,7 +171,6 @@ public struct QMSFeature: Reducer, Sendable {
                 let text = state.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
                 let attachments = state.uploadedAttachments
                 
-                // Message shows up in the feed right away, failures stay there with retry
                 state.draftText = ""
                 state.upload = .qms
                 state.isAttachmentsShown = false
@@ -208,6 +205,21 @@ public struct QMSFeature: Reducer, Sendable {
                     }
                 )
                 
+            case let .view(.imageTapped(url)):
+                // Whole dialog goes to the gallery so it can be swiped through
+                let images = (state.chat?.messages ?? [])
+                    .flatMap(\.attachments)
+                    .compactMap { attachment -> (id: Int, url: URL)? in
+                        guard attachment.type == .image, let metadata = attachment.metadata else { return nil }
+                        return (attachment.id, metadata.url)
+                    }
+                if let index = images.firstIndex(where: { $0.url == url }) {
+                    state.gallery = GalleryModel(urls: images.map(\.url), ids: images.map(\.id), selectedId: index)
+                } else {
+                    state.gallery = GalleryModel(urls: [url], selectedId: 0)
+                }
+                return .none
+                
             case let .view(.urlTapped(url)):
                 guard url.absoluteString.contains("act=findpost"),
                       let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
@@ -237,7 +249,7 @@ public struct QMSFeature: Reducer, Sendable {
                     let result = await Result { try await qmsStore.sync(dialogId: id) }
                     await send(.internal(.syncFinished(result)))
                     
-                    // Chat is not marked as read if it failed to load
+                    // Don't mark as read what the user hasn't seen
                     guard case .success = result, let snapshot = await qmsStore.snapshot(dialogId: id) else { return }
                     await notificationsClient.removeNotifications(ids: [id])
                     await send(.delegate(.fullyRead(snapshot.chat.partnerId)))
@@ -246,7 +258,7 @@ public struct QMSFeature: Reducer, Sendable {
             case let .internal(.syncFinished(result)):
                 if case let .failure(error) = result {
                     analyticsClient.capture(error)
-                    // Failed background refresh of a shown chat is not worth an alert
+                    // Background refresh failures don't deserve an alert while the chat is on screen
                     if state.chat == nil {
                         state.alert = .somethingWentWrong
                     }
@@ -283,7 +295,7 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Shared Logic
     
-    /// Builds feed rows off the main thread, BB rendering of new messages may take a while
+    // Off the main thread, rendering BB of new messages takes a while
     private func buildItems(_ state: State) -> Effect<Action> {
         guard let chat = state.chat else { return .none }
         return .run { [

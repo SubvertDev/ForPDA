@@ -1,23 +1,27 @@
 //
 //  QMSChatCollectionView.swift
-//  QMSFeature
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
+import SFSafeSymbols
 import SwiftUI
 import UIKit
 
-/// Chat feed on UICollectionView: diffable updates, keeps position when older messages are prepended,
-/// sticks to the bottom when new messages arrive or keyboard appears.
+// On iOS 16 SwiftUI scroll views can't keep the position when older messages are inserted above,
+// and get slow on long dialogs, so the feed is a collection view with SwiftUI cells.
 struct QMSChatCollectionView: UIViewControllerRepresentable {
 
     let items: [QMSChatItem]
     let hasMoreOlder: Bool
-    /// Changing this value scrolls the feed to the bottom
+    /// Any change scrolls the feed to the bottom
     let scrollToBottomRequest: Int
-    /// Opaque screen background, bubbles are translucent and need it under the context menu preview
+    /// Bubbles are translucent, the context menu preview needs an opaque background under them
     let background: Color
     let onLoadOlder: () -> Void
     let onURL: (URL) -> Void
+    let onImage: (URL) -> Void
     let onAtBottomChanged: (Bool) -> Void
     let onRetry: (UUID) -> Void
     let onDiscard: (UUID) -> Void
@@ -29,6 +33,7 @@ struct QMSChatCollectionView: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: QMSChatViewController, context: Context) {
         controller.onLoadOlder = onLoadOlder
         controller.onURL = onURL
+        controller.onImage = onImage
         controller.onAtBottomChanged = onAtBottomChanged
         controller.onRetry = onRetry
         controller.onDiscard = onDiscard
@@ -42,6 +47,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
 
     var onLoadOlder: () -> Void = {}
     var onURL: (URL) -> Void = { _ in }
+    var onImage: (URL) -> Void = { _ in }
     var onAtBottomChanged: (Bool) -> Void = { _ in }
     var onRetry: (UUID) -> Void = { _ in }
     var onDiscard: (UUID) -> Void = { _ in }
@@ -51,7 +57,6 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
 
     private var items: [String: QMSChatItem] = [:]
-    /// Bubble frames in cell coordinates, reported by message rows
     private var bubbleFrames: [String: CGRect] = [:]
     private var orderedIds: [String] = []
     private var hasMoreOlder = false
@@ -64,7 +69,6 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
     }
     private var lastBoundsHeight: CGFloat = 0
 
-    /// Distance from the top at which older messages are requested
     private let loadOlderThreshold: CGFloat = 600
     private let bottomTolerance: CGFloat = 60
 
@@ -94,7 +98,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        // Keyboard or input bar changed the height, keep the newest message visible
+        // Keyboard or input bar resized the feed
         if collectionView.bounds.height != lastBoundsHeight {
             lastBoundsHeight = collectionView.bounds.height
             if isAtBottom {
@@ -131,6 +135,9 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
                     },
                     onURL: { [weak self] url in
                         self?.onURL(url)
+                    },
+                    onImage: { [weak self] url in
+                        self?.onImage(url)
                     }
                 )
             }
@@ -189,7 +196,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
 
     private struct Anchor {
         let id: String
-        /// Item top relative to the visible content top
+        /// From the top of the visible area to the top of the item
         let offset: CGFloat
     }
 
@@ -208,8 +215,8 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
     }
 
     private func restore(_ anchor: Anchor) {
-        // Cells above the anchor have estimated heights until they are laid out,
-        // so a couple of passes are needed for the position to settle
+        // Cells above the anchor have estimated heights until laid out,
+        // it takes a couple of passes for the offset to settle
         for _ in 0..<3 {
             guard let indexPath = dataSource.indexPath(for: anchor.id),
                   let frame = collectionView.layoutAttributesForItem(at: indexPath)?.frame else { return }
@@ -224,7 +231,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
         guard let last = orderedIds.last, let indexPath = dataSource.indexPath(for: last) else { return }
         collectionView.scrollToItem(at: indexPath, at: .bottom, animated: animated)
         if !animated {
-            // Real cell heights replace estimated ones after the first pass
+            // Same as above, estimated heights are replaced after the first pass
             collectionView.layoutIfNeeded()
             collectionView.scrollToItem(at: indexPath, at: .bottom, animated: false)
         }
@@ -271,21 +278,21 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
             if message.status == .failed, let id = message.outgoingId {
                 actions.append(UIAction(
                     title: String(localized: "Retry", bundle: .module),
-                    image: UIImage(systemName: "arrow.clockwise")
+                    image: UIImage(systemSymbol: .arrowClockwise)
                 ) { _ in
                     self?.onRetry(id)
                 })
             }
             actions.append(UIAction(
                 title: String(localized: "Copy", bundle: .module),
-                image: UIImage(systemName: "doc.on.doc")
+                image: UIImage(systemSymbol: .docOnDoc)
             ) { _ in
                 UIPasteboard.general.string = message.plainText
             })
             if message.status == .failed, let id = message.outgoingId {
                 actions.append(UIAction(
                     title: String(localized: "Delete", bundle: .module),
-                    image: UIImage(systemName: "trash"),
+                    image: UIImage(systemSymbol: .trash),
                     attributes: .destructive
                 ) { _ in
                     self?.onDiscard(id)
@@ -311,7 +318,7 @@ final class QMSChatViewController: UIViewController, UICollectionViewDelegate {
         bubblePreview(at: indexPath)
     }
     
-    /// Lifts only the message bubble instead of the whole full width row
+    // Lift only the bubble, not the whole row
     private func bubblePreview(at indexPath: IndexPath) -> UITargetedPreview? {
         guard let cell = collectionView.cellForItem(at: indexPath),
               let id = dataSource.itemIdentifier(for: indexPath),

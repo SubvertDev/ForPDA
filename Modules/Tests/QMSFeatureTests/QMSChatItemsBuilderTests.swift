@@ -1,6 +1,8 @@
 //
 //  QMSChatItemsBuilderTests.swift
-//  QMSFeatureTests
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import Foundation
@@ -50,7 +52,7 @@ struct QMSChatItemsBuilderTests {
             currentUserId: me,
             isLoadingOlder: isLoadingOlder,
             calendar: calendar,
-            render: { QMSRenderedText(text: AttributedString($0.processedText), nodes: nil) }
+            render: { QMSRenderedText(text: AttributedString($0.text), nodes: nil) }
         )
     }
 
@@ -121,7 +123,30 @@ struct QMSChatItemsBuilderTests {
         #expect(result.map(\.status) == [.read, .sending, .failed])
         #expect(result.map(\.outgoingId) == [nil, sending.id, failed.id])
         #expect(result.map(\.isLastInGroup) == [false, false, true])
-        #expect(result.last?.plainText == "[attachment=a.jpg,5]")
+        #expect(result.last?.plainText == "")
+        #expect(result.last?.files.map(\.name) == ["a.jpg"])
+        #expect(result.last?.files.first?.size == nil)
+    }
+
+    @Test("Images are shown in full, files as cards, inline attachments stay in text")
+    func images() {
+        func attachment(_ id: Int, _ type: Models.Attachment.AttachmentType, metadata: Bool = true) -> Models.Attachment {
+            Models.Attachment(
+                id: id, type: type, name: "f\(id)", size: 1,
+                metadata: metadata ? .init(width: 800, height: 600, url: URL(string: "https://4pda.to/\(id).jpg")!) : nil,
+                downloadCount: nil
+            )
+        }
+        let message = QMSMessage(
+            id: 1, senderId: partner, date: Date(timeIntervalSince1970: day1),
+            text: #"[attachment="3:f3"]"#,
+            attachments: [attachment(1, .image), attachment(2, .file, metadata: false), attachment(3, .image)]
+        )
+        let result = messages(in: build([message]))
+        #expect(result.first?.images.map(\.id) == [1])
+        #expect(result.first?.images.first?.width == 800)
+        #expect(result.first?.files.map(\.id) == [2])
+        #expect(result.first?.files.first?.url?.absoluteString == "https://4pda.to/forum/dl/post/2/f2")
     }
 
     @Test("Empty dialog has no rows")
@@ -133,8 +158,8 @@ struct QMSChatItemsBuilderTests {
 @Suite("QMS message renderer")
 struct QMSMessageRendererTests {
     
-    private func input(_ text: String, id: Int = 1, links: [QMSOutgoingMessage.Attachment] = []) -> QMSRenderInput {
-        QMSRenderInput(id: id, text: text, inlineAttachments: [], linkedAttachments: links)
+    private func input(_ text: String, id: Int = 1) -> QMSRenderInput {
+        QMSRenderInput(id: id, text: text, inlineAttachments: [])
     }
     
     @Test("Message is rendered once per input")
@@ -174,19 +199,11 @@ struct QMSMessageRendererTests {
         #expect(renderer.render(input("[b]bold[/b] text")).nodes == nil)
     }
     
-    @Test("Quote and code become blocks, linked files go first")
+    @Test("Quote and code become blocks")
     func blocks() throws {
         let renderer = QMSMessageRenderer()
-        let rendered = renderer.render(input(
-            "[quote]Quote[/quote]\n[code]print(1)[/code]",
-            links: [.init(id: 5, name: "a.zip")]
-        ))
+        let rendered = renderer.render(input("[quote]Quote[/quote]\n[code]print(1)[/code]"))
         let nodes = try #require(rendered.nodes)
-        guard case let .text(links) = nodes.first else {
-            Issue.record("Expected links text first, got \(nodes)")
-            return
-        }
-        #expect(String(links.characters) == "a.zip")
         #expect(nodes.contains { if case .quote = $0 { true } else { false } })
         #expect(nodes.contains { if case .code = $0 { true } else { false } })
     }

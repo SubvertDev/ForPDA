@@ -1,9 +1,12 @@
 //
 //  QMSChatRows.swift
-//  QMSFeature
+//  ForPDA
+//
+//  Created by va1mont on 05.12.2026.
 //
 
 import NukeUI
+import SFSafeSymbols
 import SharedUI
 import SwiftUI
 
@@ -12,12 +15,12 @@ import SwiftUI
 struct QMSMessageRow: View {
 
     let message: QMSChatMessage
-    /// Bubble frame in row coordinates, used to highlight only the bubble in context menu
+    /// Bubble frame in row coordinates, the context menu lifts only the bubble
     var onBubbleFrame: (CGRect) -> Void = { _ in }
-    /// Tap on a message that failed to send
     var onRetry: () -> Void = {}
-    /// Links and images inside BB blocks, plain text links go through `openURL` environment
+    /// Links from BB blocks and file cards, links in plain text go through `openURL`
     var onURL: (URL) -> Void = { _ in }
+    var onImage: (URL) -> Void = { _ in }
 
     private let avatarSize: CGFloat = 32
     private static let coordinateSpace = "QMSMessageRow"
@@ -38,7 +41,7 @@ struct QMSMessageRow: View {
                 }
                 .opacity(message.status == .sending ? 0.7 : 1)
                 .overlay {
-                    // Only failed messages react to taps, others keep links tappable
+                    // Covers links only for failed messages, there a tap means retry
                     if message.status == .failed {
                         Color.clear
                             .contentShape(Rectangle())
@@ -73,77 +76,88 @@ struct QMSMessageRow: View {
 
     private var bubble: some View {
         BubbleLayout {
-            if let nodes = message.nodes {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(nodes, id: \.self) { node in
-                        TopicView(type: node, nestLevel: 3, userSession: nil, onUrlTap: onURL, onImageTap: onURL)
-                    }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(message.images, id: \.id) { image in
+                    QMSImageView(image: image, onTap: onImage)
                 }
-            } else {
-                Text(message.text)
-                    .foregroundStyle(Color(.Labels.primary))
-                    .tint(Color(.Theme.primary))
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(message.files, id: \.id) { file in
+                    QMSFileView(file: file, onTap: onURL)
+                }
+                if let nodes = message.nodes {
+                    ForEach(nodes, id: \.self) { node in
+                        TopicView(type: node, nestLevel: 3, userSession: nil, onUrlTap: onURL, onImageTap: onImage)
+                    }
+                } else if !message.text.characters.isEmpty || (message.images.isEmpty && message.files.isEmpty) {
+                    Text(message.text)
+                        .foregroundStyle(Color(.Labels.primary))
+                        .tint(Color(.Theme.primary))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            
+
             HStack(spacing: 3) {
                 Text(message.date, format: .dateTime.hour().minute())
                     .font(.caption2)
                     .foregroundStyle(Color(.systemGray))
-                
-                switch message.status {
-                case .none:
-                    EmptyView()
-                case .sending:
-                    Image(systemName: "clock")
-                        .font(.caption2)
-                        .foregroundStyle(Color(.systemGray))
-                case .failed:
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                case .sent:
-                    Image(systemName: "checkmark")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(Color(.systemGray))
-                case .read:
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(Color(.Theme.primary))
-                }
+                statusIcon
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Color(.Background.quaternary), in: .rect(cornerRadius: 18))
     }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch message.status {
+        case .none:
+            EmptyView()
+        case .sending:
+            Image(systemSymbol: .clock)
+                .font(.caption2)
+                .foregroundStyle(Color(.systemGray))
+        case .failed:
+            Image(systemSymbol: .exclamationmarkCircleFill)
+                .font(.caption)
+                .foregroundStyle(.red)
+        case .sent:
+            Image(systemSymbol: .checkmark)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(Color(.systemGray))
+        case .read:
+            Image(systemSymbol: .checkmarkCircleFill)
+                .font(.caption2)
+                .foregroundStyle(Color(.Theme.primary))
+        }
+    }
 }
 
-/// Text on top aligned to leading, footer below aligned to trailing,
-/// width is the widest of them so short messages don't stretch the bubble.
+// MARK: - Bubble Layout
+
+/// Content on top, time under it on the trailing edge. The bubble is as wide as the wider
+/// of them, so a short message doesn't stretch to the full width.
 private struct BubbleLayout: Layout {
-    
+
     var spacing: CGFloat = 2
-    
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard subviews.count == 2 else { return .zero }
-        let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        let content = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
         let footer = subviews[1].sizeThatFits(.unspecified)
-        let width = min(max(text.width, footer.width), proposal.width ?? .infinity)
-        return CGSize(width: width, height: text.height + spacing + footer.height)
+        let width = min(max(content.width, footer.width), proposal.width ?? .infinity)
+        return CGSize(width: width, height: content.height + spacing + footer.height)
     }
-    
+
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         guard subviews.count == 2 else { return }
-        let text = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
-        let footer = subviews[1].sizeThatFits(.unspecified)
+        let content = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
         subviews[0].place(
             at: CGPoint(x: bounds.minX, y: bounds.minY),
-            proposal: ProposedViewSize(width: bounds.width, height: text.height)
+            proposal: ProposedViewSize(width: bounds.width, height: content.height)
         )
         subviews[1].place(
-            at: CGPoint(x: bounds.maxX, y: bounds.minY + text.height + spacing),
+            at: CGPoint(x: bounds.maxX, y: bounds.minY + content.height + spacing),
             anchor: .topTrailing,
             proposal: .unspecified
         )
