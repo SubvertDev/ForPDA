@@ -15,7 +15,7 @@ public struct QMSOutgoingMessage: Equatable, Sendable, Codable, Identifiable {
         case sent
     }
 
-    public struct Attachment: Equatable, Sendable, Codable {
+    public struct Attachment: Hashable, Sendable, Codable {
         public let id: Int
         public let name: String
 

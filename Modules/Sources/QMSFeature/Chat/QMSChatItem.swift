@@ -6,6 +6,8 @@
 import Foundation
 import Models
 import QMSClient
+import SharedUI
+import TopicBuilder
 
 /// Row of the chat feed.
 public struct QMSChatItem: Identifiable, Equatable, Sendable {
@@ -57,6 +59,9 @@ public struct QMSChatMessage: Equatable, Sendable {
     public let isFirstInGroup: Bool
     public let isLastInGroup: Bool
 
+    /// BB blocks (quotes, code, spoilers...) of a message that is not just formatted text, nil otherwise
+    public var nodes: [UITopicType]? = nil
+
     /// Text for copying
     public var plainText: String {
         String(text.characters)
@@ -76,7 +81,7 @@ enum QMSChatItemsBuilder {
         currentUserId: Int,
         isLoadingOlder: Bool,
         calendar: Calendar = .current,
-        render: (_ id: Int, _ text: String) -> AttributedString
+        render: (QMSRenderInput) -> QMSRenderedText
     ) -> [QMSChatItem] {
         var items: [QMSChatItem] = []
         items.reserveCapacity(messages.count + 8)
@@ -89,16 +94,29 @@ enum QMSChatItemsBuilder {
 
         // Outgoing messages go last, as messages of the current user
         struct Row {
-            let id: Int
             let outgoing: QMSOutgoingMessage?
             let senderId: Int
             let date: Date
-            let text: String
+            let input: QMSRenderInput
+            var id: Int { input.id }
         }
-        let rows = messages.map {
-            Row(id: $0.id, outgoing: nil, senderId: $0.senderId, date: $0.date, text: $0.processedText)
-        } + outgoing.map {
-            Row(id: 0, outgoing: $0, senderId: currentUserId, date: $0.date, text: $0.processedText)
+        let rows = messages.map { message in
+            let inline = message.inlineAttachmentIds
+            return Row(outgoing: nil, senderId: message.senderId, date: message.date, input: QMSRenderInput(
+                id: message.id,
+                text: message.text,
+                inlineAttachments: message.attachments.filter { inline.contains($0.id) },
+                linkedAttachments: message.attachments
+                    .filter { !inline.contains($0.id) }
+                    .map { QMSOutgoingMessage.Attachment(id: $0.id, name: $0.name) }
+            ))
+        } + outgoing.map { message in
+            Row(outgoing: message, senderId: currentUserId, date: message.date, input: QMSRenderInput(
+                id: 0,
+                text: message.text,
+                inlineAttachments: [],
+                linkedAttachments: message.attachments
+            ))
         }
 
         for (index, message) in rows.enumerated() {
@@ -124,16 +142,18 @@ enum QMSChatItemsBuilder {
             case nil: status = isMine ? (index >= unreadStart ? .sent : .read) : .none
             }
 
+            let rendered = render(message.input)
             items.append(.message(QMSChatMessage(
                 id: message.id,
                 outgoingId: message.outgoing?.id,
-                text: render(message.id, message.text),
+                text: rendered.text,
                 date: message.date,
                 isMine: isMine,
                 status: status,
                 avatarUrl: isMine || !isLastInGroup ? nil : (chat.avatarUrl ?? Links.defaultQMSAvatar),
                 isFirstInGroup: isFirstInGroup,
-                isLastInGroup: isLastInGroup
+                isLastInGroup: isLastInGroup,
+                nodes: rendered.nodes
             )))
         }
         return items
@@ -142,41 +162,104 @@ enum QMSChatItemsBuilder {
 
 // MARK: - Renderer
 
-/// Caches rendered message texts, BB rendering is the most expensive part of building the feed.
-final class QMSMessageRenderer: @unchecked Sendable {
-
-    static let shared = QMSMessageRenderer()
-
-    private struct Key: Hashable {
-        let id: Int
-        let text: String
+/// What a message bubble is rendered from.
+struct QMSRenderInput: Hashable, Sendable {
+    let id: Int
+    /// Raw BB text
+    let text: String
+    /// Attachments referenced in the text itself
+    let inlineAttachments: [Attachment]
+    /// Attachments not referenced in the text, shown as download links above it
+    let linkedAttachments: [QMSOutgoingMessage.Attachment]
+    
+    var linksText: String {
+        linkedAttachments.map { "[attachment=\($0.name),\($0.id)]" }.joined(separator: "\n\n")
     }
+    
+    /// Text with links, rendered as formatted text
+    var processedText: String {
+        let links = linksText
+        if links.isEmpty { return text }
+        return text.isEmpty ? links : links + "\n\n" + text
+    }
+}
 
+struct QMSRenderedText: Equatable, Sendable {
+    /// Formatted text, also used for copying
+    let text: AttributedString
+    /// Present only when the message has BB blocks that formatted text can't show
+    let nodes: [UITopicType]?
+}
+
+/// Caches rendered messages, BB rendering is the most expensive part of building the feed.
+final class QMSMessageRenderer: @unchecked Sendable {
+    
+    static let shared = QMSMessageRenderer()
+    
     private let lock = NSLock()
-    private var cache: [Key: AttributedString] = [:]
+    private var cache: [QMSRenderInput: QMSRenderedText] = [:]
     private let limit: Int
     private let renderText: (String) -> AttributedString
-
-    init(limit: Int = 3000, renderText: @escaping (String) -> AttributedString = { QMSBuilder(text: $0).build() }) {
+    private let buildNodes: (String, [Attachment]) -> [UITopicType]
+    
+    init(
+        limit: Int = 3000,
+        renderText: @escaping (String) -> AttributedString = { QMSBuilder(text: $0).build() },
+        buildNodes: @escaping (String, [Attachment]) -> [UITopicType] = { text, attachments in
+            TopicNodeBuilder(text: text, attachments: attachments).build()
+        }
+    ) {
         self.limit = limit
         self.renderText = renderText
+        self.buildNodes = buildNodes
     }
-
-    func render(id: Int, text: String) -> AttributedString {
-        let key = Key(id: id, text: text)
-        if let cached = lock.withLock({ cache[key] }) {
+    
+    func render(_ input: QMSRenderInput) -> QMSRenderedText {
+        if let cached = lock.withLock({ cache[input] }) {
             return cached
         }
-        var rendered = renderText(key.text)
-        for (link, range) in rendered.runs[\.link] where link != nil {
-            rendered[range].underlineStyle = .single
-        }
+        let rendered = QMSRenderedText(text: underlineLinks(renderText(input.processedText)), nodes: nodes(for: input))
         lock.withLock {
             if cache.count >= limit {
                 cache.removeAll(keepingCapacity: true)
             }
-            cache[key] = rendered
+            cache[input] = rendered
         }
         return rendered
+    }
+    
+    private func nodes(for input: QMSRenderInput) -> [UITopicType]? {
+        guard !input.text.isEmpty else { return nil }
+        let nodes = buildNodes(input.text, input.inlineAttachments)
+        if nodes.count == 1, case .text = nodes[0] {
+            // Just formatted text, fast path renders it
+            return nil
+        }
+        let links = input.linksText
+        return links.isEmpty ? nodes : [.text(underlineLinks(renderText(links)))] + nodes
+    }
+    
+    private func underlineLinks(_ text: AttributedString) -> AttributedString {
+        var text = text
+        for (link, range) in text.runs[\.link] where link != nil {
+            text[range].underlineStyle = .single
+        }
+        return text
+    }
+}
+
+// MARK: - Helpers
+
+extension QMSMessage {
+    /// Ids of attachments referenced in the text via `[attachment="id:name"]`
+    var inlineAttachmentIds: Set<Int> {
+        guard text.contains("attachment") else { return [] }
+        let regex = try? NSRegularExpression(pattern: #"\[attachment=(?:"|&quot;)?(\d+)"#, options: .caseInsensitive)
+        let range = NSRange(text.startIndex..., in: text)
+        let ids = regex?.matches(in: text, range: range).compactMap { match -> Int? in
+            guard let idRange = Range(match.range(at: 1), in: text) else { return nil }
+            return Int(text[idRange])
+        } ?? []
+        return Set(ids)
     }
 }

@@ -532,6 +532,7 @@ let project = Project(
                     .Internal.QMSClient,
                     .Internal.SharedUI,
                     .Internal.TCAExtensions,
+                    .Internal.TopicBuilder,
                     .Internal.UploadBoxFeature,
                     .SPM.NukeUI,
                     .SPM.SFSafeSymbols,
@@ -1017,6 +1018,7 @@ let project = Project(
                 dependencies: [
                     .Internal.Models,
                     .Internal.QMSFeature,
+                    .Internal.SharedUI,
                     .SPM.TCA,
                 ],
                 settings: .settings(

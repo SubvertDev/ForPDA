@@ -16,6 +16,8 @@ struct QMSMessageRow: View {
     var onBubbleFrame: (CGRect) -> Void = { _ in }
     /// Tap on a message that failed to send
     var onRetry: () -> Void = {}
+    /// Links and images inside BB blocks, plain text links go through `openURL` environment
+    var onURL: (URL) -> Void = { _ in }
 
     private let avatarSize: CGFloat = 32
     private static let coordinateSpace = "QMSMessageRow"
@@ -71,11 +73,19 @@ struct QMSMessageRow: View {
 
     private var bubble: some View {
         BubbleLayout {
-            Text(message.text)
-                .foregroundStyle(Color(.Labels.primary))
-                .tint(Color(.Theme.primary))
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            if let nodes = message.nodes {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(nodes, id: \.self) { node in
+                        TopicView(type: node, nestLevel: 3, userSession: nil, onUrlTap: onURL, onImageTap: onURL)
+                    }
+                }
+            } else {
+                Text(message.text)
+                    .foregroundStyle(Color(.Labels.primary))
+                    .tint(Color(.Theme.primary))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             
             HStack(spacing: 3) {
                 Text(message.date, format: .dateTime.hour().minute())
