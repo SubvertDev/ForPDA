@@ -74,10 +74,17 @@ public struct FormParser {
             }
             
         case 5:
-            guard let errors = array[safe: 2] as? [Any] else {
+            guard let errorsRaw = array[safe: 2] as? [Any] else {
                 throw ParsingError.failedToCastFields
             }
-            return .failure(.fieldsError(errors.description))
+            var errors: [Int: String] = [:]
+            for (index, errorRaw) in errorsRaw.enumerated() {
+                guard let message = errorRaw as? String, !message.isEmpty else {
+                    continue
+                }
+                errors[index] = message
+            }
+            return .failure(.fieldsError(errors))
             
         case 3:
             return .failure(.badParam)

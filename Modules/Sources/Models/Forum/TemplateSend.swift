@@ -17,7 +17,7 @@ public enum TemplateSend: Sendable {
     public enum TemplateSendError: Sendable {
         case badParam
         case sentToPremod
-        case fieldsError(String)
+        case fieldsError([Int: String])
         case status(Int)
     }
     
