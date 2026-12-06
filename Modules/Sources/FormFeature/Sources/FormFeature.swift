@@ -197,21 +197,20 @@ public struct FormFeature: Reducer, Sendable {
                 break
                 
             case let .destination(.presented(.alert(action))):
-                let editorFlag: Int
+                let editorFlag: PostSendFlag
                 switch action {
                 case .attach:
-                    editorFlag = PostSendFlag.attach.rawValue
+                    editorFlag = .attach
                 case .doNotAttach:
-                    editorFlag = PostSendFlag.doNotAttach.rawValue
+                    editorFlag = .doNotAttach
                 case .sendAndHide:
-                    editorFlag = PostSendFlag.hide.rawValue
+                    editorFlag = .hide
                 case .defaultSend:
-                    editorFlag = PostSendFlag.default.rawValue
+                    editorFlag = .default
                 case .dismiss:
                     return .run { _ in await dismiss() }
                 }
-                
-                return .send(.internal(.publishForm(flag: PostSendFlag(rawValue: editorFlag)!)))
+                return .send(.internal(.publishForm(flag: editorFlag)))
                 
             case .destination(.dismiss):
                 state.isPublishing = false
