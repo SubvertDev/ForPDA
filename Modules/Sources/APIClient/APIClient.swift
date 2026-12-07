@@ -61,8 +61,7 @@ public struct APIClient: Sendable {
     // Bookmarks
     public var getBookmarksList: @Sendable () async throws -> [Bookmark]
     public var addBookmark: @Sendable (_ parentId: Int, _ name: String, _ format: Bookmark.Format) async throws -> Bool
-    public var deleteBookmark: @Sendable (_ bookmark: Bookmark) async throws -> Bool
-    public var modifyBookmark: @Sendable (_ bookmark: Bookmark, _ parentId: Int, _ name: String) async throws -> Bool
+    public var modifyBookmark: @Sendable (_ bookmark: Bookmark) async throws -> Bool
     
     // Forum
     public var getForumsList: @Sendable (_ policy: CachePolicy) async throws -> AsyncThrowingStream<[ForumInfo], any Error>
@@ -369,24 +368,13 @@ extension APIClient: DependencyKey {
                 let response = try await api.send(MemberCommand.Bookmarks.add(data: request))
                 return Int(response.getResponseStatus()) == 0
             },
-            deleteBookmark: { bookmark in
+            modifyBookmark: { bookmark in
                 let request = BookmarkRequest(
                     parentId: bookmark.parentId,
                     name: bookmark.name,
                     number: bookmark.number,
                     format: bookmark.format.transferFormat,
-                    isDeleted: true
-                )
-                let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
-                return Int(response.getResponseStatus()) == 0
-            },
-            modifyBookmark: { bookmark, parentId, name in
-                let request = BookmarkRequest(
-                    parentId: parentId,
-                    name: name,
-                    number: bookmark.number,
-                    format: bookmark.format.transferFormat,
-                    isDeleted: false
+                    isDeleted: bookmark.deleted
                 )
                 let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
                 return Int(response.getResponseStatus()) == 0
@@ -858,10 +846,7 @@ extension APIClient: DependencyKey {
             addBookmark: { _, _, _ in
                 return true
             },
-            deleteBookmark: { _ in
-                return true
-            },
-            modifyBookmark: { _, _, _ in
+            modifyBookmark: { _ in
                 return true
             },
             getForumsList: { _ in
