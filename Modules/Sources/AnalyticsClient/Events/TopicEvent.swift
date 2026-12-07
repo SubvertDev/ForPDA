@@ -20,6 +20,7 @@ public enum TopicEvent: Event {
     case menuOpenInBrowser
     case menuGoToEnd
     case menuSetFavorite
+    case menuAddToBookmarks
     case menuAboutTopic
     case menuEditTopic
     case menuWritePost

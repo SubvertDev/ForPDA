@@ -50,6 +50,14 @@ public extension ToastMessage {
         priority: .low
     )
     
+    static let addedToBookmarks = ToastMessage(
+        text: LocalizedStringResource("Added to bookmarks", bundle: .module),
+        isError: false,
+        haptic: .success,
+        duration: 3,
+        priority: .low
+    )
+    
     static let whoopsSomethingWentWrong = ToastMessage(
         text: LocalizedStringResource("Whoops, something went wrong..", bundle: .module),
         isError: true,
