@@ -579,10 +579,16 @@ public struct FormFeature: Reducer, Sendable {
                     state.destination = .alert(.templateRequestHasBadParam)
                 case .sentToPremod:
                     state.destination = .alert(.topicIsSentToPremoderation)
-                case .fieldsError:
-                    state.destination = .alert(.notAllFieldsAreFilledInTemplate)
                 case .status(let status):
                     state.destination = .alert(.serverReturnStatusForTopic(status))
+                case .fieldsError(let errors):
+                    let description = errors.sorted { $0.key < $1.key }
+                        .compactMap { fieldIndex, errorMessage in
+                            guard state.rows.ids.contains(fieldIndex) else { return nil }
+                            return "[~\(fieldIndex + 1)]: \(errorMessage)"
+                        }
+                        .joined(separator: "\n\n")
+                    state.destination = .alert(.templateFieldsError(description))
                 }
                 
             case let .internal(.templateResponse(.failure(error))):
@@ -626,12 +632,24 @@ public extension AlertState where Action == FormFeature.Destination.Alert {
         }
     }
     
-    nonisolated(unsafe) static let notAllFieldsAreFilledInTemplate = AlertState {
-        TextState("Not all required fields are filled in", bundle: .module)
-    } actions: {
-        ButtonState {
-            TextState("OK")
-        }
+    nonisolated static func templateFieldsError(_ description: String) -> AlertState {
+        return AlertState(
+            title: {
+                TextState("Fields with errors:", bundle: .module)
+            },
+            actions: {
+                ButtonState {
+                    TextState("OK")
+                }
+            },
+            message: {
+                if !description.isEmpty {
+                    TextState(description)
+                } else {
+                    TextState("Not all required fields are correctly filled in", bundle: .module)
+                }
+            }
+        )
     }
     
     static func serverReturnStatusForTopic(_ status: Int) -> AlertState {
