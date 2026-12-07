@@ -82,18 +82,9 @@ public struct BookmarksFeature: Reducer, Sendable {
             return !isLoading && !hasError && bookmarks.isEmpty
         }
 
-        public init(
-            folderId: Int = 0,
-            folderName: String? = nil,
-            bookmarks: [Bookmark] = [],
-            isLoading: Bool = true,
-            hasError: Bool = false
-        ) {
+        public init(folderId: Int = 0, folderName: String? = nil) {
             self.folderId = folderId
             self.folderName = folderName
-            self.bookmarks = bookmarks
-            self.isLoading = isLoading
-            self.hasError = hasError
         }
 
         /// Every folder except the current parent, the bookmark itself and its subfolders
@@ -224,9 +215,7 @@ public struct BookmarksFeature: Reducer, Sendable {
             case var .view(.contextMenu(.delete, bookmark)):
                 state.bookmarks.removeAll { $0.id == bookmark.id }
                 bookmark.deleted = true
-                return perform(success: Localization.bookmarkDeleted) { [bookmark] in
-                    try await apiClient.modifyBookmark(bookmark)
-                }
+                return modify(bookmark, success: Localization.bookmarkDeleted)
 
             case .view(.createFolderButtonTapped):
                 state.nameInput = ""
@@ -242,18 +231,13 @@ public struct BookmarksFeature: Reducer, Sendable {
             case var .view(.renameConfirmed(bookmark)):
                 guard let name = state.takeNameInput(), name != bookmark.name else { return .none }
                 bookmark.name = name
-                let success = bookmark.isFolder ? Localization.folderRenamed : Localization.bookmarkRenamed
-                return perform(success: success) { [bookmark] in
-                    try await apiClient.modifyBookmark(bookmark)
-                }
+                return modify(bookmark, success: bookmark.isFolder ? Localization.folderRenamed : Localization.bookmarkRenamed)
 
             case var .view(.moveConfirmed(bookmark, folderId)):
                 guard folderId != bookmark.parentId else { return .none }
                 state.bookmarks.removeAll { $0.id == bookmark.id }
                 bookmark.parentId = folderId
-                return perform(success: Localization.bookmarkMoved) { [bookmark] in
-                    try await apiClient.modifyBookmark(bookmark)
-                }
+                return modify(bookmark, success: Localization.bookmarkMoved)
 
             case .internal(.loadBookmarks):
                 guard state.isUserAuthorized else { return .none }
@@ -320,7 +304,13 @@ public struct BookmarksFeature: Reducer, Sendable {
         )
     }
 
-    /// Runs bookmark modification, on success notifies all bookmark screens, otherwise reloads current one
+    private func modify(_ bookmark: Bookmark, success: LocalizedStringResource) -> Effect<Action> {
+        return perform(success: success) {
+            try await apiClient.modifyBookmark(bookmark)
+        }
+    }
+
+    /// On success notifies all bookmark screens, otherwise reloads current one
     private func perform(
         success: LocalizedStringResource,
         _ operation: @escaping @Sendable () async throws -> Bool
