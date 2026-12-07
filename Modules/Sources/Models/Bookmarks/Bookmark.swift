@@ -9,12 +9,12 @@ import Foundation
 
 public struct Bookmark: Codable, Hashable, Sendable {
     public let id: Int
-    public let parentId: Int
-    public let name: String
-    public let number: Int
+    public var parentId: Int
+    public var name: String
+    public var number: Int
     public let format: Format
     public let updatedAt: Date
-    public let deleted: Bool
+    public var deleted: Bool
     /// Added by the site itself (e.g. forum rules), can't be edited
     public let isSystem: Bool
     

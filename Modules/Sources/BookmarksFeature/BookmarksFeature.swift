@@ -221,10 +221,11 @@ public struct BookmarksFeature: Reducer, Sendable {
                 state.destination = .move(bookmark)
                 return .none
 
-            case let .view(.contextMenu(.delete, bookmark)):
+            case var .view(.contextMenu(.delete, bookmark)):
                 state.bookmarks.removeAll { $0.id == bookmark.id }
-                return perform(success: Localization.bookmarkDeleted) {
-                    try await apiClient.deleteBookmark(bookmark)
+                bookmark.deleted = true
+                return perform(success: Localization.bookmarkDeleted) { [bookmark] in
+                    try await apiClient.modifyBookmark(bookmark)
                 }
 
             case .view(.createFolderButtonTapped):
@@ -238,18 +239,20 @@ public struct BookmarksFeature: Reducer, Sendable {
                     try await apiClient.addBookmark(folderId, name, .folder)
                 }
 
-            case let .view(.renameConfirmed(bookmark)):
+            case var .view(.renameConfirmed(bookmark)):
                 guard let name = state.takeNameInput(), name != bookmark.name else { return .none }
+                bookmark.name = name
                 let success = bookmark.isFolder ? Localization.folderRenamed : Localization.bookmarkRenamed
-                return perform(success: success) {
-                    try await apiClient.modifyBookmark(bookmark, bookmark.parentId, name)
+                return perform(success: success) { [bookmark] in
+                    try await apiClient.modifyBookmark(bookmark)
                 }
 
-            case let .view(.moveConfirmed(bookmark, folderId)):
+            case var .view(.moveConfirmed(bookmark, folderId)):
                 guard folderId != bookmark.parentId else { return .none }
                 state.bookmarks.removeAll { $0.id == bookmark.id }
-                return perform(success: Localization.bookmarkMoved) {
-                    try await apiClient.modifyBookmark(bookmark, folderId, bookmark.name)
+                bookmark.parentId = folderId
+                return perform(success: Localization.bookmarkMoved) { [bookmark] in
+                    try await apiClient.modifyBookmark(bookmark)
                 }
 
             case .internal(.loadBookmarks):
