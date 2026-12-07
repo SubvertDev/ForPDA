@@ -49,7 +49,12 @@ public struct FormPreviewFeature: Reducer, Sendable {
         public enum Internal {
             case loadPreview(id: Int, content: [FormValue])
             case loadSimplePreview(postId: Int, topicId: Int, content: String, attIds: [Int])
-            case previewResponse(Result<PreviewResponse, any Error>)
+            case previewResponse(Result<PreviewSendResponse, any Error>)
+        }
+        
+        case delegate(Delegate)
+        public enum Delegate {
+            case errorOccurred(PreviewSendError)
         }
     }
     
@@ -97,12 +102,12 @@ public struct FormPreviewFeature: Reducer, Sendable {
             case let .internal(.loadPreview(id, content)):
                 state.isPreviewLoading = true
                 return .run { [isTopic = state.formType.isTopic] send in
-                    let result = await Result { try await apiClient.previewTemplate(
+                    let result = try await apiClient.previewTemplate(
                         id: id,
                         content: try FormValue.toDocument(content),
                         isTopic: isTopic
-                    )}
-                    await send(.internal(.previewResponse(result)))
+                    )
+                    await send(.internal(.previewResponse(.success(result))))
                 } catch: { error, send in
                     await send(.internal(.previewResponse(.failure(error))))
                 }
@@ -110,7 +115,7 @@ public struct FormPreviewFeature: Reducer, Sendable {
             case let .internal(.loadSimplePreview(postId, topicId, content, attachments)):
                 state.isPreviewLoading = true
                 return .run { send in
-                    let result = await Result { try await apiClient.previewPost(
+                    let result = try await apiClient.previewPost(
                         request: PostPreviewRequest(
                             id: postId,
                             post: PostRequest(
@@ -120,13 +125,13 @@ public struct FormPreviewFeature: Reducer, Sendable {
                                 attachments: attachments
                             )
                         )
-                    )}
-                    await send(.internal(.previewResponse(result)))
+                    )
+                    await send(.internal(.previewResponse(.success(result))))
                 } catch: { error, send in
                     await send(.internal(.previewResponse(.failure(error))))
                 }
                 
-            case let .internal(.previewResponse(.success(preview))):
+            case let .internal(.previewResponse(.success(.success(preview)))):
                 state.contentTypes = TopicNodeBuilder(
                     text: preview.content, attachments: preview.attachments
                 ).build()
@@ -136,9 +141,16 @@ public struct FormPreviewFeature: Reducer, Sendable {
                 
                 return .none
                 
+            case let .internal(.previewResponse(.success(.failure(error)))):
+                // TODO: or handle inside?
+                return .send(.delegate(.errorOccurred(error)))
+                
             case let .internal(.previewResponse(.failure(error))):
                 analyticsClient.capture(error)
                 return .send(.view(.cancelButtonTapped))
+                
+            case .delegate:
+                return .none
             }
         }
     }

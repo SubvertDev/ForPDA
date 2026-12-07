@@ -45,10 +45,10 @@ public struct ParsingClient: Sendable {
     public var parseFavorites: @Sendable (_ response: String) async throws -> Favorite
     public var parseHistory: @Sendable (_ response: String) async throws -> History
     public var parseMentions: @Sendable (_ response: String) async throws -> Mentions
-    public var parsePostPreview: @Sendable (_ response: String) async throws -> PreviewResponse
+    public var parsePostPreview: @Sendable (_ response: String) async throws -> PreviewSendResponse
     public var parsePostSendResponse: @Sendable (_ response: String) async throws -> PostSendResponse
     public var parsePostKarmaHistory: @Sendable (_ response: String) async throws -> [PostKarmaVote]
-    public var parseTemplatePreview: @Sendable (_ response: String) async throws -> PreviewResponse
+    public var parseTemplatePreview: @Sendable (_ response: String) async throws -> PreviewSendResponse
     public var parseTemplateSend: @Sendable (_ response: String) async throws -> TemplateSend
     
     // Search
