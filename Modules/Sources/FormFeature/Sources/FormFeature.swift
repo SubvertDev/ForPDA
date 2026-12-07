@@ -332,34 +332,27 @@ public struct FormFeature: Reducer, Sendable {
                 }
                 
             case let .internal(.formResponse(.success(fields))):
-                let combinedFieldFlag: FormFieldFlag = [.required, .uploadable]
-                var uploadBoxesByEditorId: [Int: FormStickedUploadBox] = [:]
-                var hiddenUploadBoxIds: Set<Int> = []
-                var pendingEditorId: Int?
-
+                var combined: (editorId: Int, uploadBox: FormStickedUploadBox?)? = nil
                 for (index, field) in fields.enumerated() {
                     if case let .editor(editor) = field, editor.flag.contains(.uploadable) {
-                        pendingEditorId = index
-                        continue
+                        combined = (index, nil)
+                    } else if case let .uploadbox(uploadBox, extensions) = field,
+                              let editorId = combined?.editorId {
+                        if uploadBox.flag == [.required, .uploadable] {
+                            combined = (editorId, .init(
+                                id: index,
+                                allowedExtensions: extensions,
+                                requiresAttachment: true
+                            ))
+                        } else if editorId == index - 1 {
+                            // if previous field is editor, that means editor supports upload
+                            combined = (editorId, .init(
+                                id: index,
+                                allowedExtensions: extensions,
+                                requiresAttachment: uploadBox.flag.contains(.required)
+                            ))
+                        }
                     }
-
-                    guard case let .uploadbox(uploadBox, extensions) = field,
-                          let editorId = pendingEditorId,
-                          case let .editor(editor) = fields[editorId] else {
-                        continue
-                    }
-
-                    let isMarkedPair = editor.flag == combinedFieldFlag && uploadBox.flag == combinedFieldFlag
-                    let isAdjacentPair = index == editorId - 1
-                    guard isMarkedPair || isAdjacentPair else { continue }
-
-                    uploadBoxesByEditorId[editorId] = FormStickedUploadBox(
-                        id: index,
-                        allowedExtensions: extensions,
-                        requiresAttachment: uploadBox.flag.contains(.required)
-                    )
-                    hiddenUploadBoxIds.insert(index)
-                    pendingEditorId = nil
                 }
                 
                 for (index, field) in fields.enumerated() {
@@ -389,7 +382,7 @@ public struct FormFeature: Reducer, Sendable {
                             placeholder: content.example,
                             flag: content.flag,
                             defaultText: content.defaultValue,
-                            uploadBox: uploadBoxesByEditorId[index]
+                            uploadBox: index == combined?.editorId ? combined?.uploadBox : nil
                         )
                         state.rows.append(.editor(editorState))
                         
@@ -420,7 +413,7 @@ public struct FormFeature: Reducer, Sendable {
                             description: content.description,
                             flag: content.flag,
                             allowedExtensions: extensions,
-                            isHidden: hiddenUploadBoxIds.contains(index)
+                            isHidden: index == combined?.uploadBox?.id
                         )
                         state.rows.append(.uploadBox(uploadboxState))
                     }
