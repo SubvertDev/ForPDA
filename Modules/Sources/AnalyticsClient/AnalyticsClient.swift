@@ -202,6 +202,7 @@ extension AnalyticsClient {
     private static func configureCrashlytics(id: String, isEnabled: Bool, isDebugEnabled: Bool) {
         SentrySDK.start { options in
             options.dsn = Secrets.get(.SENTRY_DSN)
+            options.environment = isDebug ? "debug" : "production"
             options.debug = isDebugEnabled
             options.enabled = isEnabled
             options.configureProfiling = {
