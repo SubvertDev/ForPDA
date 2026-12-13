@@ -95,7 +95,7 @@ public struct DeeplinkHandler {
             return .announcement(id: announceId)
             
         case "topic":
-            guard let id = Int(url.lastPathComponent) else { throw .badIdOnMatch(in: url) }
+            guard let id = parseTopicID(url.lastPathComponent) else { throw .badIdOnMatch(in: url) }
             if let offset = components.queryItems?.first(where: { $0.name == "st" })?.value.flatMap(Int.init) {
                 if let entry = components.queryItems?.first(where: { $0.name == "entry" })?.value.flatMap(Int.init) {
                     return .topic(id: id, goTo: .post(id: entry), filter: nil)
@@ -117,6 +117,11 @@ public struct DeeplinkHandler {
         }
     }
     
+    private func parseTopicID(_ value: String) -> Int? {
+        // Links copied from quote can include the sentence's final period
+        value.hasSuffix(".") ? Int(value.dropLast()) : Int(value)
+    }
+
     private func getPage(forOffset offset: Int, userPerPage: Int) -> Int {
         return Int(ceil(Double(offset + 1) / Double(userPerPage)))
     }
@@ -191,7 +196,8 @@ public struct DeeplinkHandler {
         
         // showtopic
         
-        if let topicItem = queryItems.first(where: { $0.name == "showtopic" }), let value = topicItem.value, let topicId = Int(value) {
+        if let value = queryItems.first(where: { $0.name == "showtopic" })?.value,
+           let topicId = parseTopicID(value) {
             let postsFilter = TopicPostsFilter(rawValue: queryItems.first(where: { $0.name == "modfilter" })?.value)
             if let viewType = queryItems.first(where: { $0.name == "view" })?.value {
                 switch viewType {

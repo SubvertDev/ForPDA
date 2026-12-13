@@ -930,6 +930,18 @@ let project = Project(
             ),
 
             .target(
+                name: "DeeplinkHandlerTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".DeeplinkHandler.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/DeeplinkHandlerTests/**"],
+                dependencies: [.Internal.DeeplinkHandler],
+                settings: .settings(base: .targetSettings.merging(.sharingAliasFix), defaultSettings: .recommended)
+            ),
+
+            .target(
                 name: "NotificationsClientTests",
                 destinations: App.destinations,
                 product: .unitTests,
