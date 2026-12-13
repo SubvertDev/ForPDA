@@ -551,12 +551,12 @@ struct NavigationModifier: ViewModifier {
         func body(content: Content) -> some View {
             WithPerceptionTracking {
                 content
-                    .fullScreenCover(item: $store.scope(\.destination?.template, action: \.destination.template)) { store in
+                    .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).template) { store in
                         NavigationStack {
                             FormScreen(store: store)
                         }
                     }
-                    .fullScreenCover(item: $store.scope(\.destination?.edit, action: \.destination.edit)) { store in
+                    .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).edit) { store in
                         NavigationStack {
                             TopicEditView(store: store)
                         }

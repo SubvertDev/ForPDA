@@ -80,38 +80,7 @@ public struct ProfileScreen: View {
             }
             .navigationTitle(Text("Profile", bundle: .module))
             ._toolbarTitleDisplayMode(.inline)
-            .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).editProfile) { store in
-                NavigationStack {
-                    EditScreen(store: store)
-                }
-            }
-            .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).note) { store in
-                NavigationStack {
-                    FormScreen(store: store)
-                }
-            }
-            .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).punish) { store in
-                NavigationStack {
-                    UserPunishmentScreen(store: store)
-                }
-            }
-            .fittedSheet(
-                item: $store.scope(\.$destination, action: \.destination).changeReputation,
-                embedIntoNavStack: true
-            ) { store in
-                ReputationChangeView(store: store)
-            }
-            .sheet(item: $store.scope(\.$destination, action: \.destination).createChat) { store in
-                NavigationStack {
-                    CreateChatScreen(store: store)
-                }
-            }
-            .alert(
-                item: $store.destination.cancelPunishment,
-                title: { _ in Text("Enter the reason for cancellation", bundle: .module) }
-            ) {
-                CancelPunishmentAlert()
-            }
+            .modifier(NavigationModifier(store: store))
             .toolbar {
                 if store.shouldShowOpenChatButton {
                     ToolbarItem {
@@ -660,22 +629,68 @@ public struct ProfileScreen: View {
         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
     }
     
-    // MARK: - Cancel Punishment Alert
-    
-    @ViewBuilder
-    private func CancelPunishmentAlert() -> some View {
-        WithPerceptionTracking {
-            TextField(String(localized: "Input reason...", bundle: .module), text: $store.cancelPunishmentReason)
-            
-            Button(LocalizedStringResource("Cancel", bundle: .module)) { }
-            
-            Button(LocalizedStringResource("Send", bundle: .module)) {
-                send(.cancelPunishmentButtonTapped)
+    // MARK: - Navigation
+
+    private struct NavigationModifier: ViewModifier {
+        @Perception.Bindable var store: StoreOf<ProfileFeature>
+
+        func body(content: Content) -> some View {
+            WithPerceptionTracking {
+                let destination = $store.scope(\.$destination, action: \.destination)
+
+                let covers = content
+                    .fullScreenCover(item: destination.editProfile) { store in
+                        NavigationStack {
+                            EditScreen(store: store)
+                        }
+                    }
+                    .fullScreenCover(item: destination.note) { store in
+                        NavigationStack {
+                            FormScreen(store: store)
+                        }
+                    }
+                    .fullScreenCover(item: destination.punish) { store in
+                        NavigationStack {
+                            UserPunishmentScreen(store: store)
+                        }
+                    }
+
+                covers
+                    .fittedSheet(
+                        item: destination.changeReputation,
+                        embedIntoNavStack: true
+                    ) { store in
+                        ReputationChangeView(store: store)
+                    }
+                    .sheet(item: destination.createChat) { store in
+                        NavigationStack {
+                            CreateChatScreen(store: store)
+                        }
+                    }
+                    .alert(
+                        item: $store.destination.cancelPunishment,
+                        title: { _ in Text("Enter the reason for cancellation", bundle: .module) }
+                    ) {
+                        CancelPunishmentAlert()
+                    }
             }
-            .disabled(store.cancelPunishmentReason.isEmpty)
+        }
+
+        @ViewBuilder
+        private func CancelPunishmentAlert() -> some View {
+            WithPerceptionTracking {
+                TextField(String(localized: "Input reason...", bundle: .module), text: $store.cancelPunishmentReason)
+
+                Button(LocalizedStringResource("Cancel", bundle: .module)) { }
+
+                Button(LocalizedStringResource("Send", bundle: .module)) {
+                    store.send(.view(.cancelPunishmentButtonTapped))
+                }
+                .disabled(store.cancelPunishmentReason.isEmpty)
+            }
         }
     }
-    
+
     // MARK: - Section Header
     
     @ViewBuilder
