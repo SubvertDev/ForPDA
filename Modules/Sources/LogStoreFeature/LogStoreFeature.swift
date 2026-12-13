@@ -38,6 +38,7 @@ public struct LogStoreFeature: Reducer, Sendable {
             case onAppear
             case closeButtonTapped
             case openTopic(id: Int)
+            case openArticle(id: Int)
             case sendTopicNotificationButtonTapped
             case showConnectionStateButtonTapped
         }
@@ -83,7 +84,7 @@ public struct LogStoreFeature: Reducer, Sendable {
             case .view(.closeButtonTapped):
                 return .run { _ in await dismiss() }
 
-            case .view(.openTopic):
+            case .view(.openTopic), .view(.openArticle):
                 return .none
 
             case .view(.sendTopicNotificationButtonTapped):
@@ -126,19 +127,6 @@ public struct LogStoreFeature: Reducer, Sendable {
 public struct LogStoreScreen: View {
     
     public let store: StoreOf<LogStoreFeature>
-    @State private var topicIdText = ""
-
-    private var topicId: Int? {
-        guard let id = Int(topicIdText.trimmingCharacters(in: .whitespacesAndNewlines)), id > 0 else {
-            return nil
-        }
-        return id
-    }
-
-    private func openTopic() {
-        guard let topicId else { return }
-        send(.openTopic(id: topicId))
-    }
     
     public init(store: StoreOf<LogStoreFeature>) {
         self.store = store
@@ -147,17 +135,12 @@ public struct LogStoreScreen: View {
     public var body: some View {
         WithPerceptionTracking {
             VStack {
-                HStack {
-                    TextField("Topic ID", text: $topicIdText)
-                        .keyboardType(.numberPad)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { openTopic() }
-
-                    Button("GO", action: openTopic)
-                        .buttonStyle(.borderedProminent)
-                        .disabled(topicId == nil)
+                IDEntryRow(title: "Topic ID") { id in
+                    send(.openTopic(id: id))
                 }
-                .padding(.horizontal)
+                IDEntryRow(title: "Article ID") { id in
+                    send(.openArticle(id: id))
+                }
 
                 Button(String("Notify 1104159")) {
                     send(.sendTopicNotificationButtonTapped)
@@ -203,6 +186,38 @@ public struct LogStoreScreen: View {
                 send(.onAppear)
             }
         }
+    }
+}
+
+private struct IDEntryRow: View {
+    let title: String
+    let open: (Int) -> Void
+    @State private var text = ""
+
+    private var validID: Int? {
+        guard let id = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)), id > 0 else {
+            return nil
+        }
+        return id
+    }
+
+    var body: some View {
+        HStack {
+            TextField(title, text: $text)
+                .keyboardType(.numberPad)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { submit() }
+
+            Button("GO", action: submit)
+                .buttonStyle(.borderedProminent)
+                .disabled(validID == nil)
+        }
+        .padding(.horizontal)
+    }
+
+    private func submit() {
+        guard let validID else { return }
+        open(validID)
     }
 }
 

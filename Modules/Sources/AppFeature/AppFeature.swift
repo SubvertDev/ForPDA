@@ -306,14 +306,12 @@ public struct AppFeature: Reducer, Sendable {
                 return .none
                 
             case let .logStore(.presented(.view(.openTopic(id)))):
-                state.logStore = nil
-                let topic = Path.State.forum(.topic(TopicFeature.State(topicId: id)))
-                switch state.selectedTab {
-                case .articles:  state.articlesTab.path.append(topic)
-                case .favorites: state.favoritesTab.path.append(topic)
-                case .forum:     state.forumTab.path.append(topic)
-                case .more:      state.moreTab.path.append(topic)
-                }
+                openFromLogStore(.forum(.topic(TopicFeature.State(topicId: id))), state: &state)
+                return .none
+
+            case let .logStore(.presented(.view(.openArticle(id)))):
+                let article = ArticleFeature.State(articlePreview: .innerDeeplink(id: id))
+                openFromLogStore(.articles(.article(article)), state: &state)
                 return .none
 
             case .logStore:
@@ -553,6 +551,16 @@ public struct AppFeature: Reducer, Sendable {
     }
     
     // MARK: - Private Functions
+
+    private func openFromLogStore(_ destination: Path.State, state: inout State) {
+        state.logStore = nil
+        switch state.selectedTab {
+        case .articles:  state.articlesTab.path.append(destination)
+        case .favorites: state.favoritesTab.path.append(destination)
+        case .forum:     state.forumTab.path.append(destination)
+        case .more:      state.moreTab.path.append(destination)
+        }
+    }
     
     @available(iOS, deprecated: 26, message: "System tabbar handles scrolls/pops by itself")
     private func handleSameTabSelection(_ state: inout State) -> Effect<Action> {
