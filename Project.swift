@@ -918,6 +918,18 @@ let project = Project(
         // MARK: - Tests -
 
             .target(
+                name: "AnalyticsClientTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".AnalyticsClient.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/AnalyticsClientTests/**"],
+                dependencies: [.Internal.AnalyticsClient, .Internal.APIClient],
+                settings: .settings(base: .targetSettings, defaultSettings: .recommended)
+            ),
+
+            .target(
                 name: "NotificationsClientTests",
                 destinations: App.destinations,
                 product: .unitTests,

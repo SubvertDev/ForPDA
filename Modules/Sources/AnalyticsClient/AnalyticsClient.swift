@@ -81,6 +81,10 @@ extension AnalyticsClient: DependencyKey {
             },
             
             capture: { error in
+                guard let error = SentryErrorFilter.reportableError(error) else {
+                    logger.info("Skipping Sentry report for error: \(error)")
+                    return
+                }
                 logger.critical("Captured error via Sentry: \(error)")
                 SentrySDK.capture(error: error)
             },
