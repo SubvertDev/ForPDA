@@ -195,8 +195,19 @@ public struct DeeplinkHandler {
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: true) else { throw .noUrlComponents(in: url) }
         
         if ["/stat/go", "/pages/go/"].contains(components.path),
-           components.queryItems?.contains(where: { $0.name == "u" && $0.value != nil }) == true {
-            throw .externalURL(url)
+           let items = components.queryItems,
+           let index = items.firstIndex(where: { ($0.name == "u" || $0.name == "url") && $0.value != nil }),
+           let destination = items[index].value {
+            // queryItems already decoded one layer. Only unwrap a still-encoded web URL.
+            guard destination.prefixMatch(of: #/https?%3A%2F%2F/#.ignoresCase()) != nil,
+                  let decoded = destination.removingPercentEncoding,
+                  var encodedItems = components.percentEncodedQueryItems else { throw .externalURL(url) }
+
+            var redirect = components
+            let unreserved = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+            encodedItems[index].value = decoded.addingPercentEncoding(withAllowedCharacters: unreserved)
+            redirect.percentEncodedQueryItems = encodedItems
+            throw .externalURL(redirect.url ?? url)
         }
         
         // devdb

@@ -3,6 +3,31 @@ import Foundation
 import Testing
 
 struct DeeplinkHandlerTests {
+    @Test(arguments: [
+        (
+            "stat/go?url=https%253A%252F%252Fyoutu.be%252FexampleVideo%253Fsi%253DexampleToken&e=123",
+            "stat/go?url=https%3A%2F%2Fyoutu.be%2FexampleVideo%3Fsi%3DexampleToken&e=123"
+        ),
+        (
+            "pages/go/?e=a%2Bb&u=http%253a%252f%252fexample.com%252F%253Fa%253D1%2526b%253D2%2523section",
+            "pages/go/?e=a%2Bb&u=http%3A%2F%2Fexample.com%2F%3Fa%3D1%26b%3D2%23section"
+        )
+    ])
+    func normalizesExternalRedirect(_ input: String, _ expected: String) throws {
+        try checkRedirect(input, expected: expected)
+        try checkRedirect(expected, expected: expected)
+    }
+
+    private func checkRedirect(_ input: String, expected: String) throws {
+        let url = try #require(URL(string: "https://4pda.to/" + input))
+        do {
+            _ = try DeeplinkHandler().handleInnerToInnerURL(url)
+            Issue.record("Expected an external redirect")
+        } catch DeeplinkHandler.DeeplinkError.externalURL(let redirect) {
+            #expect(redirect.absoluteString == "https://4pda.to/" + expected)
+        }
+    }
+
     @Test(arguments: ["123.", "123"])
     func opensWebTopic(_ value: String) throws {
         let url = try #require(URL(string: "https://4pda.to/forum/index.php?showtopic=\(value)"))
