@@ -48,6 +48,15 @@ function afterNavigate() {
             break;
         }
 
+        case 'devdb': {
+            // Index, category, device (including :subtag), or category/vendor.
+            const categories = ['phones', 'ebook', 'pad', 'smartwatch'];
+            if (path.length > 3 || (path.length === 3 && !categories.includes(path[1]))) break;
+
+            window.location.href = `forpda://devdb/${path.slice(1).join('/')}`;
+            break;
+        }
+
         case 'forum': {
             const url = new URL(window.location.href);
             const params = url.searchParams;
@@ -73,12 +82,13 @@ function afterNavigate() {
             // https://4pda.to/forum/index.php?showtopic=1104159&st=20#entry137570321
             if (params.has('showtopic')) {
                 const topicId = params.get('showtopic');
+                if (!/^\d+\.?$/.test(topicId)) break;
                 let topicUrl = `forpda://topic/${topicId}`;
 
                 const queryParams = new URLSearchParams();
 
-                if (params.has('st')) {
-                    queryParams.set('st', params.get('st'));
+                for (const key of ['st', 'view', 'p', 'modfilter']) {
+                    if (params.has(key)) queryParams.set(key, params.get(key));
                 }
 
                 const entryMatch = window.location.hash.match(/^#entry(\d+)$/);
@@ -96,15 +106,12 @@ function afterNavigate() {
             }
             
             // https://4pda.to/forum/index.php?act=announce&f=140&st=238
-            if (params.get('act') === 'announce') {
+            if (params.get('act')?.toLowerCase() === 'announce') {
                 const forumId = params.get('f');
-                let announceUrl = `forpda://announce/${forumId}`;
+                const announcementId = params.get('st');
+                if (!/^\d+$/.test(forumId) || !/^\d+$/.test(announcementId)) break;
 
-                if (params.has('st')) {
-                    announceUrl += `?st=${params.get('st')}`;
-                }
-
-                window.location.href = announceUrl;
+                window.location.href = `forpda://announce/${forumId}?st=${announcementId}`;
                 break;
             }
             

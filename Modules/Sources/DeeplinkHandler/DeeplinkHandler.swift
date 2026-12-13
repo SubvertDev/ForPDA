@@ -91,23 +91,16 @@ public struct DeeplinkHandler {
             
         case "announce":
             guard let _ = Int(url.lastPathComponent) else { throw .badIdOnMatch(in: url) } // forumId
-            guard let announceId = components.queryItems?.first?.value.flatMap({Int($0)}) else { throw .badIdOnMatch(in: url) }
+            guard let announceId = components.queryItems?.first(where: { $0.name == "st" })?.value.flatMap({Int($0)}) else { throw .badIdOnMatch(in: url) }
             return .announcement(id: announceId)
             
         case "topic":
             guard let id = parseTopicID(url.lastPathComponent) else { throw .badIdOnMatch(in: url) }
-            if let offset = components.queryItems?.first(where: { $0.name == "st" })?.value.flatMap(Int.init) {
-                if let entry = components.queryItems?.first(where: { $0.name == "entry" })?.value.flatMap(Int.init) {
-                    return .topic(id: id, goTo: .post(id: entry), filter: nil)
-                } else {
-                    @Shared(.appSettings) var appSettings: AppSettings
-                    let page = getPage(forOffset: offset, userPerPage: appSettings.topicPerPage)
-                    return .topic(id: id, goTo: .page(page), filter: nil)
-                }
-            } else {
-                return .topic(id: id, goTo: .first, filter: nil)
-            }
-            
+            return topic(id: id, url: url, queryItems: components.queryItems ?? [], fromSafari: true)
+
+        case "devdb":
+            return try device(path: Array(url.pathComponents.dropFirst()), url: url)
+
         case "user":
             guard let id = Int(url.lastPathComponent) else { throw .badIdOnMatch(in: url) }
             return .user(id: id)
@@ -117,6 +110,68 @@ public struct DeeplinkHandler {
         }
     }
     
+    private func device(path: [String], url: URL) throws(DeeplinkError) -> Deeplink {
+        switch path.count {
+        case 0:
+            return .device(.index)
+        case 1:
+            if let type = DeviceType(rawValue: path[0]) {
+                return .device(.vendorsList(type))
+            }
+            let tags = path[0].components(separatedBy: ":")
+            guard !tags[0].isEmpty else { throw .noDeeplinkAvailable(for: url) }
+            return .device(.device(tag: tags[0], subTag: tags.count > 1 ? tags.last : ""))
+        case 2:
+            guard let type = DeviceType(rawValue: path[0]) else {
+                throw .unknownType(type: "DeviceType", for: url.absoluteString)
+            }
+            return .device(.vendor(tag: path[1], type: type))
+        default:
+            throw .noDeeplinkAvailable(for: url)
+        }
+    }
+
+    private func topic(id topicId: Int, url: URL, queryItems: [URLQueryItem], fromSafari: Bool = false) -> Deeplink {
+        let postsFilter = TopicPostsFilter(rawValue: queryItems.first(where: { $0.name == "modfilter" })?.value)
+        if let viewType = queryItems.first(where: { $0.name == "view" })?.value {
+            switch viewType {
+            case "findpost":
+                // https://4pda.to/forum/index.php?showtopic=123456&view=findpost&p=123456789
+                if let value = queryItems.first(where: { $0.name == "p" })?.value,
+                   // Some post links include random garbage after the decimal ID, so we need to clean it
+                   let postId = Int(value) ?? value.prefixMatch(of: #/[0-9]+/#).flatMap({ Int($0.output) }) {
+                    return .topic(id: topicId, goTo: .post(id: postId), filter: postsFilter)
+                } else {
+                    analytics.capture(DeeplinkError.noType(of: "p", for: url.absoluteString))
+                }
+
+            case "getnewpost":
+                // https://4pda.to/forum/index.php?showtopic=123456&view=getnewpost
+                return .topic(id: topicId, goTo: .unread, filter: postsFilter)
+
+            case "getlastpost":
+                // https://4pda.to/forum/index.php?showtopic=673755&view=getlastpost
+                return .topic(id: topicId, goTo: .last, filter: postsFilter)
+
+            default:
+                analytics.capture(DeeplinkError.unknownType(type: viewType, for: url.absoluteString))
+            }
+        }
+
+        if fromSafari {
+            if let entry = queryItems.first(where: { $0.name == "entry" })?.value.flatMap(Int.init) {
+                return .topic(id: topicId, goTo: .post(id: entry), filter: postsFilter)
+            }
+            if let offset = queryItems.first(where: { $0.name == "st" })?.value.flatMap(Int.init),
+               offset >= 0, offset < Int.max {
+                @Shared(.appSettings) var appSettings: AppSettings
+                let page = getPage(forOffset: offset, userPerPage: appSettings.topicPerPage)
+                return .topic(id: topicId, goTo: .page(page), filter: postsFilter)
+            }
+        }
+        return .topic(id: topicId, goTo: .first, filter: postsFilter)
+    }
+
     private func parseTopicID(_ value: String) -> Int? {
         // Links copied from quote can include the sentence's final period
         value.hasSuffix(".") ? Int(value.dropLast()) : Int(value)
@@ -146,28 +201,10 @@ public struct DeeplinkHandler {
         
         // devdb
         
-        if url.pathComponents.contains("devdb") {
-            if url.pathComponents.count == 4 { // /devdb/phones/apple
-                guard let type = DeviceType(rawValue: String(url.pathComponents[2])) else {
-                    throw .unknownType(type: "DeviceType", for: url.absoluteString)
-                }
-                let tag = String(url.pathComponents[3])
-                
-                return .device(.vendor(tag: tag, type: type))
-            } else if url.pathComponents.count == 3, !url.pathComponents[2].isEmpty {
-                if let type = DeviceType(rawValue: url.pathComponents[2]) { // /devdb/phones
-                    return .device(.vendorsList(type))
-                } else { // /devdb/apple_iphone_13
-                    let tags = url.pathComponents[2].components(separatedBy: ":")
-                    let subTag = tags.first == tags.last ? "" : tags.last!
-                    
-                    return .device(.device(tag: tags.first!, subTag: subTag))
-                }
-            } else if url.pathComponents.count == 2, url.pathComponents[1] == "devdb" {
-                return .device(.index)
-            }
+        if url.pathComponents.dropFirst().first == "devdb" {
+            return try device(path: Array(url.pathComponents.dropFirst(2)), url: url)
         }
-        
+
         guard let queryItems = components.queryItems else {
             // Possibly site article (e.g. "https://4pda.to/2026/04/17/455416/apple_zablokirovala_rabotu_telega_na_iphone/")
             let pathItems = components.path.split(separator: "/")
@@ -198,34 +235,7 @@ public struct DeeplinkHandler {
         
         if let value = queryItems.first(where: { $0.name == "showtopic" })?.value,
            let topicId = parseTopicID(value) {
-            let postsFilter = TopicPostsFilter(rawValue: queryItems.first(where: { $0.name == "modfilter" })?.value)
-            if let viewType = queryItems.first(where: { $0.name == "view" })?.value {
-                switch viewType {
-                case "findpost":
-                    // https://4pda.to/forum/index.php?showtopic=123456&view=findpost&p=123456789
-                    if let value = queryItems.first(where: { $0.name == "p" })?.value,
-                       // Some post links include random garbage after the decimal ID, so we need to clean it
-                       let postId = Int(value) ?? value.prefixMatch(of: #/[0-9]+/#).flatMap({ Int($0.output) }) {
-                        return .topic(id: topicId, goTo: .post(id: postId), filter: postsFilter)
-                    } else {
-                        analytics.capture(DeeplinkError.noType(of: "p", for: url.absoluteString))
-                    }
-                    
-                case "getnewpost":
-                    // https://4pda.to/forum/index.php?showtopic=123456&view=getnewpost
-                    return .topic(id: topicId, goTo: .unread, filter: postsFilter)
-                    
-                case "getlastpost":
-                    // https://4pda.to/forum/index.php?showtopic=673755&view=getlastpost
-                    return .topic(id: topicId, goTo: .last, filter: postsFilter)
-                    
-                default:
-                    analytics.capture(DeeplinkError.unknownType(type: viewType, for: url.absoluteString))
-                }
-            }
-            
-            // https://4pda.to/forum/index.php?showtopic=123456&modfilter=all-posts
-            return .topic(id: topicId, goTo: .first, filter: postsFilter)
+            return topic(id: topicId, url: url, queryItems: queryItems)
         }
         
         // showforum

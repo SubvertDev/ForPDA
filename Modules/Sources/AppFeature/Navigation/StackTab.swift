@@ -519,8 +519,6 @@ public struct StackTab: Reducer, Sendable {
     // MARK: - Deeplinks
     
     enum DeeplinkHandlingError: Error {
-        case failedToParseSamePagePost
-        case unknownGoToType(GoTo)
         case unknownTopicCase(URL)
     }
     
@@ -554,30 +552,17 @@ public struct StackTab: Reducer, Sendable {
         switch deeplink {
         case let .topic(id: targetId, goTo: goTo, filter: filter):
             if let targetId {
-                // Deeplink in the same OR other topic
-                if let (id, element) = state.path.last(is: \.forum.topic), let topicId = element.forum?.topic?.topicId, topicId == targetId {
-                    if case let .post(goToId) = goTo {
-                        guard let hasPostOnTheSamePage = element.forum?.topic?.topic?.posts.map({ $0.id }).contains(goToId) else {
-                            analytics.capture(DeeplinkHandlingError.failedToParseSamePagePost)
-                            return .none
-                        }
-                        if hasPostOnTheSamePage {
-                            // Post is on the same page, scrolling to
-                            // TODO: send goTo via action or state?
-                            state.path[id: id, case: \.forum.topic]?.goTo = goTo
-                            return .send(.path(.element(id: id, action: .forum(.topic(.internal(.load))))))
-                        } else {
-                            // Post is NOT on the same page, opening new screen
-                            state.path.append(.forum(.topic(TopicFeature.State(topicId: targetId, goTo: goTo, postsFilter: filter))))
-                            return .none
-                        }
-                    } else {
-                        analytics.capture(DeeplinkHandlingError.unknownGoToType(goTo))
+                if let (id, element) = state.path.last(is: \.forum.topic),
+                   let topic = element.forum?.topic, topic.topicId == targetId, filter == nil {
+                    // Keep the current page in the back stack when jumping to an off-page post.
+                    if case let .post(postId) = goTo, topic.topic?.posts.contains(where: { $0.id == postId }) != true {
+                        state.path.append(.forum(.topic(TopicFeature.State(topicId: targetId, goTo: goTo))))
                         return .none
                     }
+                    state.path[id: id, case: \.forum.topic]?.goTo = goTo
+                    return .send(.path(.element(id: id, action: .forum(.topic(.internal(.load))))))
                 }
-                
-                // Different topic id or non-topic screen, pushing new screen instead
+
                 state.path.append(.forum(.topic(TopicFeature.State(topicId: targetId, goTo: goTo, postsFilter: filter))))
             } else if let (id, _) = state.path.last(is: \.forum.topic) {
                 // Deeplink in the same topic ONLY (inner-inner deeplink case)
