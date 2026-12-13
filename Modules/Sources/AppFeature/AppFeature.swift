@@ -305,6 +305,17 @@ public struct AppFeature: Reducer, Sendable {
                 #endif
                 return .none
                 
+            case let .logStore(.presented(.view(.openTopic(id)))):
+                state.logStore = nil
+                let topic = Path.State.forum(.topic(TopicFeature.State(topicId: id)))
+                switch state.selectedTab {
+                case .articles:  state.articlesTab.path.append(topic)
+                case .favorites: state.favoritesTab.path.append(topic)
+                case .forum:     state.forumTab.path.append(topic)
+                case .more:      state.moreTab.path.append(topic)
+                }
+                return .none
+
             case .logStore:
                 return .none
                 

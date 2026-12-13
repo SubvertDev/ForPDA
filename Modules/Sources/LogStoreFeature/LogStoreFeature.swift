@@ -37,6 +37,7 @@ public struct LogStoreFeature: Reducer, Sendable {
         public enum View {
             case onAppear
             case closeButtonTapped
+            case openTopic(id: Int)
             case sendTopicNotificationButtonTapped
             case showConnectionStateButtonTapped
         }
@@ -82,6 +83,9 @@ public struct LogStoreFeature: Reducer, Sendable {
             case .view(.closeButtonTapped):
                 return .run { _ in await dismiss() }
 
+            case .view(.openTopic):
+                return .none
+
             case .view(.sendTopicNotificationButtonTapped):
                 return .run { _ in
                     let topicId = 1_104_159
@@ -122,6 +126,19 @@ public struct LogStoreFeature: Reducer, Sendable {
 public struct LogStoreScreen: View {
     
     public let store: StoreOf<LogStoreFeature>
+    @State private var topicIdText = ""
+
+    private var topicId: Int? {
+        guard let id = Int(topicIdText.trimmingCharacters(in: .whitespacesAndNewlines)), id > 0 else {
+            return nil
+        }
+        return id
+    }
+
+    private func openTopic() {
+        guard let topicId else { return }
+        send(.openTopic(id: topicId))
+    }
     
     public init(store: StoreOf<LogStoreFeature>) {
         self.store = store
@@ -130,6 +147,18 @@ public struct LogStoreScreen: View {
     public var body: some View {
         WithPerceptionTracking {
             VStack {
+                HStack {
+                    TextField("Topic ID", text: $topicIdText)
+                        .keyboardType(.numberPad)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { openTopic() }
+
+                    Button("GO", action: openTopic)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(topicId == nil)
+                }
+                .padding(.horizontal)
+
                 Button(String("Notify 1104159")) {
                     send(.sendTopicNotificationButtonTapped)
                 }
