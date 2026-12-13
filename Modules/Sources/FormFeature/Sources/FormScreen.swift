@@ -9,6 +9,7 @@ import ComposableArchitecture
 import Models
 import SharedUI
 import SwiftUI
+import AnalyticsClient
 
 // MARK: - Form Screen
 
@@ -186,6 +187,7 @@ struct DestinationModifier: ViewModifier {
                 .sheet(item: $store.scope(\.destination?.preview, action: \.destination.preview)) { store in
                     NavigationStack {
                         FormPreviewView(store: store)
+                            .tracking(for: FormPreviewView.self)
                     }
                 }
         }

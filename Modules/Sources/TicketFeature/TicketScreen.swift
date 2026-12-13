@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import Models
 import SharedUI
@@ -85,6 +86,7 @@ public struct TicketScreen: View {
             .sheet(item: $store.scope(\.$destination, action: \.destination).statusHistory) { store in
                 NavigationStack {
                     TicketStatusHistoryView(store: store)
+                        .tracking(for: TicketStatusHistoryView.self)
                 }
             }
             .alert(

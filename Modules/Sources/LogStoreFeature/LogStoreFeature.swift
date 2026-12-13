@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import OSLog
 import NotificationsClient
@@ -50,6 +51,7 @@ public struct LogStoreFeature: Reducer, Sendable {
         case `internal`(Internal)
     }
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.dismiss) private var dismiss
     @Dependency(\.notificationsClient) private var notificationsClient
     
@@ -117,6 +119,7 @@ public struct LogStoreFeature: Reducer, Sendable {
             case let .internal(.loaded(logs)):
                 state.logs = logs
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
             }
             return .none
         }

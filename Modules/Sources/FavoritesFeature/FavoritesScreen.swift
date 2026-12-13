@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import PageNavigationFeature
 import SFSafeSymbols
@@ -107,6 +108,7 @@ public struct FavoritesScreen: View {
                 embedIntoNavStack: true
             ) { store in
                 SortView(store: store)
+                    .tracking(for: SortView.self, fullDisplay: .onAppear)
             }
             .onFirstAppear {
                 send(.onFirstAppear)

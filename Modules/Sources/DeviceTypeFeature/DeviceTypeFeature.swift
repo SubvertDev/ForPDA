@@ -91,7 +91,7 @@ public struct DeviceTypeFeature: Reducer, Sendable {
                 case .vendor(let name, let type):
                     return .send(.internal(.loadVendor(name, type)))
                 case .index:
-                    break
+                    analyticsClient.reportFullyDisplayed()
                 }
                 return .none
                 
@@ -120,6 +120,7 @@ public struct DeviceTypeFeature: Reducer, Sendable {
             case let .internal(.vendorsListResponse(.success(response))):
                 state.vendorsList = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.loadVendor(name, type)):
@@ -134,11 +135,13 @@ public struct DeviceTypeFeature: Reducer, Sendable {
             case let .internal(.vendorResponse(.success(response))):
                 state.vendor = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case .internal(.vendorResponse(.failure(let error))),
                  .internal(.vendorsListResponse(.failure(let error))):
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 analyticsClient.capture(error)
                 return .run { _ in
                     await toastClient.showToast(.whoopsSomethingWentWrong)

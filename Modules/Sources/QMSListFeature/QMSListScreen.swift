@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import CreateChatFeature
 import ComposableArchitecture
 import SharedUI
@@ -112,6 +113,7 @@ public struct QMSListScreen: View {
             .sheet(item: $store.scope(\.$createChat, action: \.createChat)) { store in
                 NavigationStack {
                     CreateChatScreen(store: store)
+                        .tracking(for: CreateChatScreen.self, fullDisplay: .onAppear)
                 }
             }
             .alert($store.scope(\.$alert, action: \.alert))

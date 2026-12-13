@@ -76,7 +76,10 @@ public struct AnnouncementFeature: Reducer, Sendable {
                 return .send(.internal(.loadAnnouncement))
                 
             case .internal(.loadAnnouncement):
-                guard state.announcement == nil else { return .none }
+                guard state.announcement == nil else {
+                    analyticsClient.reportFullyDisplayed()
+                    return .none
+                }
                 return .run { [id = state.announcementId] send in
                     let result = await Result { try await apiClient.getAnnouncement(id) }
                     await send(.internal(.announcementResponse(result)))

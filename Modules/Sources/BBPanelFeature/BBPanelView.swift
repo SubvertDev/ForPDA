@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import SharedUI
 import UploadBoxFeature
@@ -52,6 +53,7 @@ public struct BBPanelView: View {
                 .sheet(item: $store.scope(\.$destination, action: \.destination).listTag) { store in
                     NavigationStack {
                         ListTagBuilderView(store: store)
+                            .tracking(for: ListTagBuilderView.self, fullDisplay: .onAppear)
                     }
                 }
                 .sheet(isPresented: Binding($store.destination.colorTag)) {

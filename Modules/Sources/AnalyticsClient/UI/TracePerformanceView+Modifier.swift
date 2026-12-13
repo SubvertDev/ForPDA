@@ -13,18 +13,21 @@ import SentrySwift
 public struct TracePerformanceView<Content: View>: View {
     
     let viewName: String?
+    let waitForFullDisplay: Bool?
     let content: Content
     
     public init(
         _ viewName: String? = nil,
+        waitForFullDisplay: Bool? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.viewName = viewName
+        self.waitForFullDisplay = waitForFullDisplay
         self.content = content()
     }
     
     public var body: some View {
-        SentryTracedView(viewName) {
+        SentryTracedView(viewName, waitForFullDisplay: waitForFullDisplay) {
             content
         }
     }
@@ -35,17 +38,18 @@ public struct TracePerformanceView<Content: View>: View {
 struct TracePerformanceModifier: ViewModifier {
     
     let viewName: String
+    let waitForFullDisplay: Bool?
 
     func body(content: Content) -> some View {
         content
-            .sentryTrace(viewName)
+            .sentryTrace(viewName, waitForFullDisplay: waitForFullDisplay)
     }
 }
 
 // MARK: - Modifier Extension
 
 public extension View {
-    func tracePerformance(viewName: String) -> some View {
-        return modifier(TracePerformanceModifier(viewName: viewName))
+    func tracePerformance(viewName: String, waitForFullDisplay: Bool? = nil) -> some View {
+        return modifier(TracePerformanceModifier(viewName: viewName, waitForFullDisplay: waitForFullDisplay))
     }
 }

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import APIClient
 import Models
@@ -111,6 +112,7 @@ public struct UserPunishmentFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.dismiss) private var dismiss
     @Dependency(\.apiClient) private var apiClient
     
@@ -300,15 +302,17 @@ public struct UserPunishmentFeature: Reducer, Sendable {
                         supportsRestrictions: category.supportsRestrictions,
                         template: template
                     )
-                    state.isLoading = false
                 } else {
                     state.alert = .unknownError
                 }
+                state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.templatesResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 state.alert = .unknownError
                 return .none
             }

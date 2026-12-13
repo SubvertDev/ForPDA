@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import AnnouncementFeature
 import ArticleFeature
@@ -220,6 +221,7 @@ extension Path {
             
         case let .eventLog(store):
             ForumEventLogScreen(store: store)
+                .tracking(for: ForumEventLogScreen.self)
             
         case let .announcement(store):
             AnnouncementScreen(store: store)
@@ -232,9 +234,11 @@ extension Path {
         switch store.case {
         case let .ticketsList(store):
             TicketsListScreen(store: store)
+                .tracking(for: TicketsListScreen.self)
             
         case let .ticket(store):
             TicketScreen(store: store)
+                .tracking(for: TicketScreen.self)
         }
     }
     
@@ -247,15 +251,15 @@ extension Path {
             
         case let .navigation(store):
             NavigationSettingsScreen(store: store)
-                .tracking(for: NavigationSettingsScreen.self)
+                .tracking(for: NavigationSettingsScreen.self, fullDisplay: .onAppear)
             
         case let .notifications(store):
             NotificationsScreen(store: store)
-                .tracking(for: NotificationsScreen.self)
+                .tracking(for: NotificationsScreen.self, fullDisplay: .onAppear)
             
         case let .developer(store):
             DeveloperScreen(store: store)
-                .tracking(for: DeveloperScreen.self)
+                .tracking(for: DeveloperScreen.self, fullDisplay: .onAppear)
         }
     }
     
@@ -264,7 +268,7 @@ extension Path {
         switch store.case {
         case let .search(store):
             SearchScreen(store: store)
-                .tracking(for: SearchScreen.self)
+                .tracking(for: SearchScreen.self, fullDisplay: .onAppear)
             
         case let .searchResult(store):
             SearchResultScreen(store: store)

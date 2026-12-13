@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import SharedUI
 import Models
@@ -54,11 +55,13 @@ public struct ReputationScreen: View {
             .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).report) { store in
                 NavigationStack {
                     FormScreen(store: store)
+                        .tracking(for: FormScreen.self)
                 }
             }
             .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).punish) { store in
                 NavigationStack {
                     UserPunishmentScreen(store: store)
+                        .tracking(for: UserPunishmentScreen.self)
                 }
             }
             .onAppear {

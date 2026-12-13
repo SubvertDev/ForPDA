@@ -7,6 +7,7 @@
 
 import ComposableArchitecture
 import SwiftUI
+import AnalyticsClient
 import FavoritesFeature
 import BookmarksFeature
 import PageNavigationFeature
@@ -44,9 +45,11 @@ public struct FavoritesRootScreen: View {
                     switch store.pickerSelection {
                     case .favorites:
                         FavoritesScreen(store: store.scope(\.favorites, action: \.favorites))
+                            .tracking(for: FavoritesScreen.self)
                         
                     case .bookmarks:
                         BookmarksScreen(store: store.scope(\.bookmarks, action: \.bookmarks))
+                            .tracking(for: BookmarksScreen.self, fullDisplay: .onAppear)
                     }
                 }
             }

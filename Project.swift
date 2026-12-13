@@ -169,6 +169,7 @@ let project = Project(
             .feature(
                 name: "BBPanelFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.SharedUI,
                     .Internal.UploadBoxFeature,
                     .SPM.SFSafeSymbols,
@@ -294,6 +295,7 @@ let project = Project(
             .feature(
                 name: "ForumEventLogFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.APIClient,
                     .Internal.BBBuilder,
                     .Internal.Models,
@@ -370,6 +372,7 @@ let project = Project(
             .feature(
                 name: "ForumStatFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.APIClient,
                     .Internal.CacheClient,
                     .Internal.Models,
@@ -411,6 +414,7 @@ let project = Project(
                 name: "LogStoreFeature",
                 hasResources: false,
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.Models,
                     .Internal.NotificationsClient,
                     .SPM.TCA,
@@ -611,6 +615,7 @@ let project = Project(
             .feature(
                 name: "TicketFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.CacheClient,
                     .Internal.Models,
                     .Internal.PasteboardClient,
@@ -629,6 +634,7 @@ let project = Project(
             .feature(
                 name: "TicketsListFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.CacheClient,
                     .Internal.Models,
                     .Internal.PageNavigationFeature,
@@ -646,6 +652,7 @@ let project = Project(
             .feature(
                 name: "TicketStatusHistoryFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.Models,
                     .Internal.SharedUI,
                     .Internal.TicketClient,
@@ -721,6 +728,7 @@ let project = Project(
             .feature(
                 name: "UserPunishmentFeature",
                 dependencies: [
+                    .Internal.AnalyticsClient,
                     .Internal.APIClient,
                     .Internal.Models,
                     .Internal.SharedUI,

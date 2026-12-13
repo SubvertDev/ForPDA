@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import APIClient
 import Models
@@ -54,6 +55,7 @@ public struct PostKarmaHistoryFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.apiClient) private var apiClient
     @Dependency(\.dismiss) var dismiss
     
@@ -83,11 +85,13 @@ public struct PostKarmaHistoryFeature: Reducer, Sendable {
             case let .internal(.karmaHistoryResponse(.success(response))):
                 state.history = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.karmaHistoryResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .run { _ in await dismiss() }
                 
             case .delegate:

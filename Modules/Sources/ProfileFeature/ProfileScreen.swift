@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import SkeletonUI
 import NukeUI
@@ -642,16 +643,19 @@ public struct ProfileScreen: View {
                     .fullScreenCover(item: destination.editProfile) { store in
                         NavigationStack {
                             EditScreen(store: store)
+                                .tracking(for: EditScreen.self, fullDisplay: .onAppear)
                         }
                     }
                     .fullScreenCover(item: destination.note) { store in
                         NavigationStack {
                             FormScreen(store: store)
+                                .tracking(for: FormScreen.self)
                         }
                     }
                     .fullScreenCover(item: destination.punish) { store in
                         NavigationStack {
                             UserPunishmentScreen(store: store)
+                                .tracking(for: UserPunishmentScreen.self)
                         }
                     }
 
@@ -661,10 +665,12 @@ public struct ProfileScreen: View {
                         embedIntoNavStack: true
                     ) { store in
                         ReputationChangeView(store: store)
+                            .tracking(for: ReputationChangeView.self, fullDisplay: .onAppear)
                     }
                     .sheet(item: destination.createChat) { store in
                         NavigationStack {
                             CreateChatScreen(store: store)
+                                .tracking(for: CreateChatScreen.self, fullDisplay: .onAppear)
                         }
                     }
                     .alert(

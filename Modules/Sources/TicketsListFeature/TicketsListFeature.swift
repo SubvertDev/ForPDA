@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import TicketClient
 import Models
@@ -111,6 +112,7 @@ public struct TicketsListFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.pasteboardClient) private var pasteboardClient
     @Dependency(\.ticketClient) private var ticketClient
     @Dependency(\.toastClient) private var toastClient
@@ -247,19 +249,19 @@ public struct TicketsListFeature: Reducer, Sendable {
             case let .internal(.ticketsResponse(.success(response))):
                 state.tickets = .init(uniqueElements: response.tickets)
                 state.pageNavigation.count = response.availableCount
+                state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
+                state.isRefreshing = false
                 if state.isFirstAppear {
                     state.isFirstAppear = false
-                    state.isLoading = false
-                    state.isRefreshing = false
                     return .send(.pageNavigation(.update(count: response.availableCount, offset: state.initialOffset)))
                 }
-                state.isLoading = false
-                state.isRefreshing = false
                 return .none
                 
             case let .internal(.ticketsResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 state.isRefreshing = false
                 return .run { _ in
                     await toastClient.showToast(.whoopsSomethingWentWrong)

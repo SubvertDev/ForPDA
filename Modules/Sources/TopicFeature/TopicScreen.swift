@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import PageNavigationFeature
 import FormFeature
@@ -554,20 +555,24 @@ struct NavigationModifier: ViewModifier {
                     .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).template) { store in
                         NavigationStack {
                             FormScreen(store: store)
+                                .tracking(for: FormScreen.self)
                         }
                     }
                     .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).edit) { store in
                         NavigationStack {
                             TopicEditView(store: store)
+                                .tracking(for: TopicEditView.self, fullDisplay: .onAppear)
                         }
                     }
                     .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).punish) { store in
                         NavigationStack {
                             UserPunishmentScreen(store: store)
+                                .tracking(for: UserPunishmentScreen.self)
                         }
                     }
                     .fullScreenCover(item: $store.scope(\.destination, action: \.destination).gallery) { model in
                         TabViewGallery(model: model)
+                            .tracking(for: TabViewGallery.self, fullDisplay: .onAppear)
                     }
             }
         }
@@ -595,26 +600,31 @@ struct NavigationModifier: ViewModifier {
                     embedIntoNavStack: true
                 ) { store in
                     ReputationChangeView(store: store)
+                        .tracking(for: ReputationChangeView.self, fullDisplay: .onAppear)
                 }
                 .fittedSheet(
                     item: $store.scope(\.$destination, action: \.destination).move,
                     embedIntoNavStack: true
                 ) { store in
                     ForumMoveView(store: store)
+                        .tracking(for: ForumMoveView.self, fullDisplay: .onAppear)
                 }
                 .sheet(item: $store.scope(\.$destination, action: \.destination).karmaHistory) { store in
                     NavigationStack {
                         PostKarmaHistoryView(store: store)
+                            .tracking(for: PostKarmaHistoryView.self)
                     }
                 }
                 .sheet(item: $store.scope(\.$destination, action: \.destination).stat) { store in
                     NavigationStack {
                         ForumStatView(store: store)
+                            .tracking(for: ForumStatView.self)
                     }
                 }
                 .sheet(item: $store.scope(\.$destination, action: \.destination).newPost) { store in
                     NavigationStack {
                         FormScreen(store: store)
+                            .tracking(for: FormScreen.self)
                             .backport.scrollBounceBehavior(.basedOnSize)
                     }
                     .presentationDetents([.medium, .large])

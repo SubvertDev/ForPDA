@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import SharedUI
 import Models
@@ -53,6 +54,7 @@ public struct DeviceSpecificationsScreen: View {
             .fullScreenCover(item: $store.destination.gallery, id: \.self) { model in
                 WithPerceptionTracking {
                     TabViewGallery(model: model)
+                        .tracking(for: TabViewGallery.self, fullDisplay: .onAppear)
                 }
             }
             .sheet(item: $store.destination.longEntry, id: \.self) { entry in

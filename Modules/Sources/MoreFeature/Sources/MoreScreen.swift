@@ -12,6 +12,7 @@ import NukeUI
 import SFSafeSymbols
 import SharedUI
 import SwiftUI
+import AnalyticsClient
 
 @ViewAction(for: MoreFeature.self)
 public struct MoreScreen: View {
@@ -57,6 +58,7 @@ public struct MoreScreen: View {
             .fullScreenCover(item: $store.scope(\.auth, action: \.auth)) { store in
                 NavigationStack {
                     AuthScreen(store: store)
+                        .tracking(for: AuthScreen.self)
                 }
             }
             .disabled(store.isLoading)

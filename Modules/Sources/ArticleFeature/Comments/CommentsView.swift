@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import Models
 import NukeUI
@@ -123,11 +124,13 @@ struct CommentView: View {
             .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).auth) { store in
                 NavigationStack {
                     AuthScreen(store: store)
+                        .tracking(for: AuthScreen.self)
                 }
             }
             .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).report) { store in
                 NavigationStack {
                     FormScreen(store: store)
+                        .tracking(for: FormScreen.self)
                 }
             }
             .fittedSheet(
@@ -135,6 +138,7 @@ struct CommentView: View {
                 embedIntoNavStack: true
             ) { store in
                 ReputationChangeView(store: store)
+                    .tracking(for: ReputationChangeView.self, fullDisplay: .onAppear)
             }
             .background(backgroundColors.primary)
             .alert($store.scope(\.$alert, action: \.alert))

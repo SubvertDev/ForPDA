@@ -66,7 +66,10 @@ public struct ForumsListFeature: Reducer, Sendable {
         Reduce<State, Action> { state, action in
             switch action {
             case .view(.onAppear):
-                guard state.forums == nil else { return .none }
+                guard state.forums == nil else {
+                    analyticsClient.reportFullyDisplayed()
+                    return .none
+                }
                 return .run { send in
                     for try await forumList in try await apiClient.getForumsList(policy: .cacheAndLoad) {
                         await send(.internal(.forumsListResponse(.success(forumList))))

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import APIClient
 import Models
@@ -86,6 +87,7 @@ public struct SearchResultFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.apiClient) private var apiClient
     @Dependency(\.cacheClient) private var cacheClient
     @Dependency(\.pasteboardClient) private var pasteboardClient
@@ -173,9 +175,12 @@ public struct SearchResultFeature: Reducer, Sendable {
                     }
                 }
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.searchResponse(.failure(error))):
+                state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 print(error)
                 return .run { _ in
                     await toastClient.showToast(.whoopsSomethingWentWrong)

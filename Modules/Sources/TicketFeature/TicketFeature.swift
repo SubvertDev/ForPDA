@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import TicketClient
 import Models
@@ -123,6 +124,7 @@ public struct TicketFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.pasteboardClient) private var pasteboardClient
     @Dependency(\.ticketClient) private var ticketClient
     @Dependency(\.toastClient) private var toastClient
@@ -307,12 +309,14 @@ public struct TicketFeature: Reducer, Sendable {
                 }
                 state.ticket = UITicket(info: response.info, comments: comments)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 state.isRefreshing = false
                 return .none
                 
             case let .internal(.ticketResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 state.isRefreshing = false
                 return .none
                 

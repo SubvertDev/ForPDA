@@ -40,3 +40,16 @@ struct SentryErrorFilterTests {
         #expect(SentryErrorFilter.reportableError(OtherError()) is OtherError)
     }
 }
+
+struct SentryBreadcrumbFilterTests {
+    @Test func keepsNamedScreensAndDropsUIKitLifecycle() {
+        #expect(AnalyticsClient.shouldKeepBreadcrumb(category: "Screen", url: nil))
+        #expect(!AnalyticsClient.shouldKeepBreadcrumb(category: "ui.lifecycle", url: nil))
+    }
+
+    @Test func filtersOnlyPostHogRequests() {
+        #expect(!AnalyticsClient.shouldKeepBreadcrumb(category: "http", url: "https://us.i.posthog.com/batch"))
+        #expect(AnalyticsClient.shouldKeepBreadcrumb(category: "http", url: "https://4pda.to"))
+        #expect(AnalyticsClient.shouldKeepBreadcrumb(category: "http", url: nil))
+    }
+}

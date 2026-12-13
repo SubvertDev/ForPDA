@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import PageNavigationFeature
 import SFSafeSymbols
@@ -635,6 +636,7 @@ struct NavigationModifier: ViewModifier {
                     .fullScreenCover(item: $store.scope(\.$destination, action: \.destination).form) { store in
                         NavigationStack {
                             FormScreen(store: store)
+                                .tracking(for: FormScreen.self)
                         }
                     }
             }
@@ -655,16 +657,19 @@ struct NavigationModifier: ViewModifier {
                     .sheet(item: $store.scope(\.$destination, action: \.destination).stat) { store in
                         NavigationStack {
                             ForumStatView(store: store)
+                                .tracking(for: ForumStatView.self)
                         }
                     }
                     .sheet(item: $store.scope(\.$destination, action: \.destination).edit) { store in
                         NavigationStack {
                             TopicEditView(store: store)
+                                .tracking(for: TopicEditView.self, fullDisplay: .onAppear)
                         }
                     }
                     .sheet(item: $store.scope(\.$destination, action: \.destination).merge) { store in
                         NavigationStack {
                             ForumMergeView(store: store)
+                                .tracking(for: ForumMergeView.self, fullDisplay: .onAppear)
                         }
                     }
                     .fittedSheet(
@@ -672,6 +677,7 @@ struct NavigationModifier: ViewModifier {
                         embedIntoNavStack: true
                     ) { store in
                         ForumMoveView(store: store)
+                            .tracking(for: ForumMoveView.self, fullDisplay: .onAppear)
                     }
             }
         }

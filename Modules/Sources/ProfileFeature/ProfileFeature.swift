@@ -152,7 +152,10 @@ public struct ProfileFeature: Reducer, Sendable {
             switch action {
             case .view(.onAppear):
                 let userId = state.userId == nil ? state.userSession?.userId : state.userId
-                guard let userId else { return .none }
+                guard let userId else {
+                    analyticsClient.reportFullyDisplayed()
+                    return .none
+                }
                 return .merge(
                     .run { send in
                         for try await user in try await apiClient.getUser(userId, .cacheAndLoad) {

@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import APIClient
 import Models
@@ -103,6 +104,7 @@ public struct ForumStatFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.apiClient) private var apiClient
     @Dependency(\.cacheClient) private var cacheClient
     @Dependency(\.openURL) private var openURL
@@ -154,6 +156,7 @@ public struct ForumStatFeature: Reducer, Sendable {
                 if state.isUserAuthorized {
                     return .send(.internal(.loadTopicViewers(topic.id)))
                 }
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.loadTopicViewers(topicId)):
@@ -168,11 +171,13 @@ public struct ForumStatFeature: Reducer, Sendable {
             case let .internal(.topicViewersResponse(.success(response))):
                 state.topicViewers = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.topicViewersResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.loadForumStat(id)):
@@ -187,9 +192,12 @@ public struct ForumStatFeature: Reducer, Sendable {
             case let .internal(.forumStatResponse(.success(response))):
                 state.stat = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.forumStatResponse(.failure(error))):
+                state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 print(error)
                 return .none
                 

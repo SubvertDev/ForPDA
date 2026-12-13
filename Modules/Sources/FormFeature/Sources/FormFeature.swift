@@ -269,6 +269,7 @@ public struct FormFeature: Reducer, Sendable {
                     state.rows.append(.editor(editorState))
                     state.focusedField = 0
                 }
+                analyticsClient.reportFullyDisplayed()
                 
             case .view(.cancelButtonTapped):
                 return .run { _ in await dismiss() }
@@ -419,10 +420,12 @@ public struct FormFeature: Reducer, Sendable {
                     }
                 }
                 state.isFormLoading = false
+                analyticsClient.reportFullyDisplayed()
                 
             case let .internal(.formResponse(.failure(error))):
                 print(error)
                 state.isFormLoading = false
+                analyticsClient.reportFullyDisplayed()
                 state.destination = .alert(.unknownError())
                 
             case let .internal(.publishForm(flag: flag)):

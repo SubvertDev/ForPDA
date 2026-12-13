@@ -31,6 +31,7 @@ import SettingsFeature
 import SFSafeSymbols
 import SharedUI
 import SwiftUI
+import AnalyticsClient
 import ToastClient
 import TopicFeature
 
@@ -91,6 +92,7 @@ public struct AppView: View {
             .sheet(item: $store.scope(\.$logStore, action: \.logStore)) { store in
                 NavigationStack {
                     LogStoreScreen(store: store)
+                        .tracking(for: LogStoreScreen.self)
                 }
             }
             .alert($store.scope(\.$alert, action: \.alert))

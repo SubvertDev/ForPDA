@@ -232,7 +232,10 @@ public struct ArticleFeature: Reducer, Sendable {
                 return .none
                 
             case .onAppear:
-                guard state.article == nil else { return .none }
+                guard state.article == nil else {
+                    analyticsClient.reportFullyDisplayed()
+                    return .none
+                }
                 return .merge([
                     loadingIndicator(),
                     getArticle(id: state.articlePreview.id),

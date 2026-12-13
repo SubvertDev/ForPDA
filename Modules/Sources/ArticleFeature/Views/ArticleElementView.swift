@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import AnalyticsClient
 import ComposableArchitecture
 import NukeUI
 import SkeletonUI
@@ -145,6 +146,7 @@ struct ArticleElementView: View {
         }
         .fullScreenCover(isPresented: $showFullScreenGallery) {
             TabViewGallery(model: GalleryModel(urls: [element.url], selectedId: selectedImageID))
+                .tracking(for: TabViewGallery.self, fullDisplay: .onAppear)
         }
     }
     
@@ -181,6 +183,7 @@ struct ArticleElementView: View {
         .padding(.bottom, -16)
         .fullScreenCover(isPresented: $showFullScreenGallery) {
             TabViewGallery(model: GalleryModel(urls: element.map(\.url), selectedId: selectedImageID))
+                .tracking(for: TabViewGallery.self, fullDisplay: .onAppear)
         }
     }
     

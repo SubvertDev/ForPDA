@@ -91,8 +91,7 @@ public struct FormPreviewFeature: Reducer, Sendable {
                     }
                     
                 case .report, .note:
-                    // handling as .post
-                    break
+                    analyticsClient.reportFullyDisplayed()
                 }
                 return .none
                 
@@ -138,14 +137,16 @@ public struct FormPreviewFeature: Reducer, Sendable {
                 state.attachments = preview.attachments
                 
                 state.isPreviewLoading = false
+                analyticsClient.reportFullyDisplayed()
                 
                 return .none
                 
             case let .internal(.previewResponse(.success(.failure(error)))):
-                // TODO: or handle inside?
+                analyticsClient.reportFullyDisplayed()
                 return .send(.delegate(.errorOccurred(error)))
                 
             case let .internal(.previewResponse(.failure(error))):
+                analyticsClient.reportFullyDisplayed()
                 analyticsClient.capture(error)
                 return .send(.view(.cancelButtonTapped))
                 

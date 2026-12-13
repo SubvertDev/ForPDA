@@ -199,6 +199,12 @@ extension AnalyticsClient {
         }
     }
     
+    static func shouldKeepBreadcrumb(category: String, url: String?) -> Bool {
+        // SwiftUI screens already add named navigation breadcrumbs.
+        guard category != "ui.lifecycle" else { return false }
+        return category != "http" || url?.contains("posthog") != true
+    }
+
     private static func configureCrashlytics(id: String, isEnabled: Bool, isDebugEnabled: Bool) {
         SentrySDK.start { options in
             options.dsn = Secrets.get(.SENTRY_DSN)
@@ -220,14 +226,10 @@ extension AnalyticsClient {
             options.tracesSampleRate = 1.0
             options.diagnosticLevel = .warning
             
-            // Filter out posthog http crumbs
-            options.beforeBreadcrumb = {
-                if $0.category == "http",
-                   let urlString = $0.data?["url"] as? String,
-                   urlString.contains("posthog") {
-                    return nil
-                }
-                return $0
+
+            options.beforeBreadcrumb = { breadcrumb in
+                shouldKeepBreadcrumb(category: breadcrumb.category, url: breadcrumb.data?["url"] as? String)
+                    ? breadcrumb : nil
             }
         }
         SentrySDK.setUser(User(userId: id))

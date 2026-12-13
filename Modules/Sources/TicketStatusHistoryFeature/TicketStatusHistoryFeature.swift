@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import TicketClient
 import Models
@@ -58,6 +59,7 @@ public struct TicketStatusHistoryFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.ticketClient) private var ticketClient
     @Dependency(\.dismiss) private var dismiss
     
@@ -87,11 +89,13 @@ public struct TicketStatusHistoryFeature: Reducer, Sendable {
             case let .internal(.historyResponse(.success(response))):
                 state.history = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.historyResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case .delegate:

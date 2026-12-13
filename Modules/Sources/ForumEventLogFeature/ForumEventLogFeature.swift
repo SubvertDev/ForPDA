@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import AnalyticsClient
 import ComposableArchitecture
 import APIClient
 import Models
@@ -65,6 +66,7 @@ public struct ForumEventLogFeature: Reducer, Sendable {
     
     // MARK: - Dependencies
     
+    @Dependency(\.analyticsClient) private var analyticsClient
     @Dependency(\.apiClient) private var apiClient
     @Dependency(\.toastClient) private var toastClient
     @Dependency(\.pasteboardClient) private var pasteboardClient
@@ -115,11 +117,13 @@ public struct ForumEventLogFeature: Reducer, Sendable {
             case let .internal(.eventLogResponse(.success(response))):
                 state.eventLog = response
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case let .internal(.eventLogResponse(.failure(error))):
                 print(error)
                 state.isLoading = false
+                analyticsClient.reportFullyDisplayed()
                 return .none
                 
             case .delegate:

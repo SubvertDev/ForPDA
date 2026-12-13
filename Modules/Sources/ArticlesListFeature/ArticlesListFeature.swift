@@ -159,7 +159,10 @@ public struct ArticlesListFeature: Reducer, Sendable {
                 return .none
                 
             case .onAppear:
-                guard state.articles.isEmpty else { return .none }
+                guard state.articles.isEmpty else {
+                    analyticsClient.reportFullyDisplayed()
+                    return .none
+                }
                 state.viewState = .loading
                 return .run { [offset = state.offset, amount = state.loadAmount] send in
                     let result = await Result { try await apiClient.getArticlesList(offset, amount) }
