@@ -6,6 +6,7 @@ public struct BBTokenizer {
     
     private let input: String.UnicodeScalarView
     private var currentIndex: String.UnicodeScalarView.Index
+    private var hasPendingCodeBody = false
     
     // MARK: - Computed Properties
     
@@ -39,6 +40,14 @@ public struct BBTokenizer {
     public mutating func nextToken() -> BBToken? {
         // Проверяем есть ли у нас текущий символ, если нет, то текст кончился
         guard let currentChar else { return nil }
+        if hasPendingCodeBody {
+            hasPendingCodeBody = false
+            let start = currentIndex
+            currentIndex = input.codeBodyEnd(from: start)
+            if start != currentIndex {
+                return .text(String(input[start..<currentIndex]))
+            }
+        }
         if currentChar == "[" {
             // Начинаем парсить потенциально открывающий/закрывающий тег
             let parseStartIndex = currentIndex
@@ -125,6 +134,7 @@ public struct BBTokenizer {
                 // Ищем ближайшую закрывающую скобку "]", записываем как открывающий тег
                 if currentIndex < input.endIndex, input[currentIndex] == .closingBracket {
                     advanceIndex()
+                    hasPendingCodeBody = tag == .code
                     return .openingTag(tag, tagAttribute)
                 } else {
                     return recoverAsText(from: parseStartIndex)
@@ -171,4 +181,20 @@ extension UnicodeScalar {
 
 extension CharacterSet {
     static let delimeters = CharacterSet(charactersIn: "]=: ")
+}
+
+extension Collection where Element == Unicode.Scalar {
+    // Leave the closing tag for the regular tag parser.
+    func codeBodyEnd(from start: Index) -> Index {
+        let closingTag = "[/code]".unicodeScalars
+        var index = start
+        while index != endIndex {
+            if self[index] == .openingBracket,
+               self[index...].starts(with: closingTag, by: { $0.properties.lowercaseMapping == String($1) }) {
+                break
+            }
+            formIndex(after: &index)
+        }
+        return index
+    }
 }

@@ -7,7 +7,7 @@ public struct BBAttributedTokenizer {
     private let original: AttributedString
     private let input: AttributedString.UnicodeScalarView
     private var currentIndex: AttributedString.UnicodeScalarView.Index
-    private var codeTagDepth = 0
+    private var hasPendingCodeBody = false
 
     private static let smilesByFirstScalar = Dictionary(grouping: BBSmile.list.filter {
         $0.code.hasPrefix(":") || ($0.isAnimated && $0.alias != nil)
@@ -46,6 +46,14 @@ public struct BBAttributedTokenizer {
     public mutating func nextToken() -> BBAttributedToken? {
         // Проверяем есть ли у нас текущий символ, если нет, то текст кончился
         guard let currentChar else { return nil }
+        if hasPendingCodeBody {
+            hasPendingCodeBody = false
+            let start = currentIndex
+            currentIndex = input.codeBodyEnd(from: start)
+            if start != currentIndex {
+                return .text(NSAttributedString(AttributedString(original[start..<currentIndex])))
+            }
+        }
         if currentChar == "[" {
             // Начинаем парсить потенциально открывающий/закрывающий тег
             let parseStartIndex = currentIndex
@@ -65,9 +73,6 @@ public struct BBAttributedTokenizer {
                     let tag = BBTag(rawValue: string)
                     if let tag {
                         advanceIndex()
-                        if tag == .code, codeTagDepth > 0 {
-                            codeTagDepth -= 1
-                        }
                         return .closingTag(tag)
                     } else {
                         advanceIndex()
@@ -135,9 +140,7 @@ public struct BBAttributedTokenizer {
                 // Ищем ближайшую закрывающую скобку "]", записываем как открывающий тег
                 if currentIndex < input.endIndex, input[currentIndex] == .closingBracket {
                     advanceIndex()
-                    if tag == .code {
-                        codeTagDepth += 1
-                    }
+                    hasPendingCodeBody = tag == .code
                     return .openingTag(tag, tagAttribute.map { NSAttributedString(string: $0) })
                 } else {
                     return recoverAsText(from: parseStartIndex)
@@ -154,11 +157,7 @@ public struct BBAttributedTokenizer {
         // FIXME: Fix for MIUI page 6, investigate later
         guard layer < 160 else { return .text(NSAttributedString(AttributedString(original[textStartIndex..<currentIndex]))) }
         
-        if codeTagDepth > 0 {
-            scanUntil(.openingBracket)
-        } else {
-            scanUntil { $0 == .openingBracket || Self.smilesByFirstScalar[$0] != nil }
-        }
+        scanUntil { $0 == .openingBracket || Self.smilesByFirstScalar[$0] != nil }
         
         guard currentIndex < input.endIndex else {
             // TODO: Hotfix, revisit
@@ -199,12 +198,6 @@ public struct BBAttributedTokenizer {
         }
     }
     
-    private mutating func scanUntil(_ unicodeScalar: UnicodeScalar) {
-        while currentIndex < input.endIndex && (unicodeScalar != input[currentIndex]) {
-            advanceIndex()
-        }
-    }
-
     private mutating func scanUntil(_ predicate: (UnicodeScalar) -> Bool) {
         while currentIndex < input.endIndex && !predicate(input[currentIndex]) {
             advanceIndex()

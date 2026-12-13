@@ -127,6 +127,21 @@ struct BBBuilderTests {
         }
     }
 
+    @Test func codeBlockPreservesLiteralTagsAndStopsAtClosingTag() throws {
+        let body = "[img]// example.com/image.png[/img]\n[b]Inside[/b]"
+        let nodes = BBBuilder.build(text: "[code]\(body)[/CODE][b]Outside[/b]")
+
+        guard case let .code(_, children) = nodes.first,
+              case let .text(code) = children.first,
+              case let .text(after) = nodes.last else {
+            Issue.record("Expected a code block followed by formatted text")
+            return
+        }
+        #expect(children.count == 1)
+        #expect(code.string == body)
+        #expect(after.string == "Outside")
+    }
+
     @Test func smileIsNotConvertedInsideCodeBlock() async throws {
         let text = "[code]:)[/code]"
         let nodes = BBBuilder.build(text: text)
