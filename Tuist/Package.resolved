@@ -1,5 +1,5 @@
 {
-  "originHash" : "aad7312c9991e400bbb30d24a50c6d068c56fcc6581a50299923fea4528bcbe2",
+  "originHash" : "c55841a319e825f7213038a03407d7714cdaca9f3f0063afc24f8153bc6af75b",
   "pins" : [
     {
       "identity" : "activityindicatorview",
@@ -13,7 +13,7 @@
     {
       "identity" : "alerttoast",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SubvertDev/AlertToast",
+      "location" : "https://github.com/SubvertDev/AlertToast.git",
       "state" : {
         "branch" : "d0f7d6b",
         "revision" : "d0f7d6bafd3e8ffe99afba4995822d24aee044fb"
@@ -22,7 +22,7 @@
     {
       "identity" : "anchoredpopup",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SubvertDev/AnchoredPopup",
+      "location" : "https://github.com/SubvertDev/AnchoredPopup.git",
       "state" : {
         "branch" : "main",
         "revision" : "c409740455e14866a223715ed285da33cfd0f044"
@@ -85,7 +85,7 @@
     {
       "identity" : "mediapicker",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SubvertDev/MediaPicker",
+      "location" : "https://github.com/SubvertDev/MediaPicker.git",
       "state" : {
         "branch" : "main",
         "revision" : "199f445c1efa65291160d9589ad8509848130783"
@@ -114,14 +114,14 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/PostHog/posthog-ios",
       "state" : {
-        "revision" : "25822f8f7c82f49a1a1d0a862812a5191ae7360c",
-        "version" : "4.2.5"
+        "revision" : "0636edc3b7caccb3a1fb66b0f87fff90ffa3feac",
+        "version" : "4.5.5"
       }
     },
     {
       "identity" : "richtextkit",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/SubvertDev/RichTextKit",
+      "location" : "https://github.com/SubvertDev/RichTextKit.git",
       "state" : {
         "branch" : "main",
         "revision" : "be15182e607ae63a6e02cede1681ab824fd338fc"
@@ -132,8 +132,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/getsentry/sentry-cocoa",
       "state" : {
-        "revision" : "733cff2106f706dd2df19b1cc4937ed554f8fe71",
-        "version" : "9.36.0"
+        "revision" : "4053467f0f37ed29ca8ba8c8e7e00775d10a2966",
+        "version" : "9.37.0"
       }
     },
     {
