@@ -713,7 +713,7 @@ private extension TopicPostsFilter {
             $0.apiClient.sendPost = { request in
                 try await Task.sleep(for: .seconds(1))
                 if request.flag == 0 {
-                    return .failure(.attach)
+                    return .failure(.attach, nil)
                 } else {
                     return .success(.init(id: 0, topicId: 0, offset: 0))
                 }
@@ -747,7 +747,7 @@ private extension TopicPostsFilter {
         } withDependencies: {
             $0.apiClient.sendPost = { request in
                 try await Task.sleep(for: .seconds(1))
-                return .failure(.tooLong) // <----------
+                return .failure(.tooLong, nil) // <----------
             }
         }
     )
