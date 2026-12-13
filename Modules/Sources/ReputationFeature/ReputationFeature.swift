@@ -123,7 +123,7 @@ public struct ReputationFeature: Reducer, Sendable {
         public enum Delegate {
             case openProfile(profileId: Int)
             case openTopic(topicId: Int, name: String, goTo: GoTo)
-            case openArticle(articleId: Int)
+            case openArticle(articleId: Int, commentId: Int)
         }
     }
     
@@ -201,8 +201,8 @@ public struct ReputationFeature: Reducer, Sendable {
                 case let .topic(id: topicId, topicName: topicName, postId: postId):
                     return .send(.delegate(.openTopic(topicId: topicId, name: topicName, goTo: .post(id: postId))))
                     
-                case let .site(id: articleId, _, _):
-                    return .send(.delegate(.openArticle(articleId: articleId)))
+                case let .site(id: articleId, _, commentId):
+                    return .send(.delegate(.openArticle(articleId: articleId, commentId: commentId)))
                 }
                 
             case let .view(.contextVoteMenu(action)):

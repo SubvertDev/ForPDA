@@ -424,9 +424,9 @@ public struct StackTab: Reducer, Sendable {
         case let .reputation(.delegate(.openTopic(topicId: topicId, name: name, goTo: goTo))):
             state.path.append(.forum(.topic(TopicFeature.State(topicId: topicId, topicName: name, goTo: goTo))))
             
-        case let .reputation(.delegate(.openArticle(articleId: articleId))):
+        case let .reputation(.delegate(.openArticle(articleId: articleId, commentId: commentId))):
             let preview = ArticlePreview.innerDeeplink(id: articleId)
-            state.path.append(.articles(.article(ArticleFeature.State(articlePreview: preview))))
+            state.path.append(.articles(.article(ArticleFeature.State(articlePreview: preview, scrollToId: commentId))))
             
         default:
             break
