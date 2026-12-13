@@ -31,11 +31,18 @@ public struct FormFeature: Reducer, Sendable {
     
     @Reducer
     public enum Destination {
-        case preview(FormPreviewFeature)
+        @ReducerCaseIgnored
         case alert(AlertState<Alert>)
+        case preview(FormPreviewFeature)
         
         @CasePathable
-        public enum Alert {
+        public enum Action {
+            case alert(Alert)
+            case preview(FormPreviewFeature.Action)
+        }
+        
+        @CasePathable
+        public enum Alert: Equatable {
             case attach, doNotAttach, defaultSend, sendAndHide, dismiss
         }
     }
@@ -190,21 +197,20 @@ public struct FormFeature: Reducer, Sendable {
                 break
                 
             case let .destination(.presented(.alert(action))):
-                let editorFlag: Int
+                let editorFlag: PostSendFlag
                 switch action {
                 case .attach:
-                    editorFlag = PostSendFlag.attach.rawValue
+                    editorFlag = .attach
                 case .doNotAttach:
-                    editorFlag = PostSendFlag.doNotAttach.rawValue
+                    editorFlag = .doNotAttach
                 case .sendAndHide:
-                    editorFlag = PostSendFlag.hide.rawValue
+                    editorFlag = .hide
                 case .defaultSend:
-                    editorFlag = PostSendFlag.default.rawValue
+                    editorFlag = .default
                 case .dismiss:
                     return .run { _ in await dismiss() }
                 }
-                
-                return .send(.internal(.publishForm(flag: PostSendFlag(rawValue: editorFlag)!)))
+                return .send(.internal(.publishForm(flag: editorFlag)))
                 
             case .destination(.dismiss):
                 state.isPublishing = false
@@ -326,34 +332,27 @@ public struct FormFeature: Reducer, Sendable {
                 }
                 
             case let .internal(.formResponse(.success(fields))):
-                let combinedFieldFlag: FormFieldFlag = [.required, .uploadable]
-                var uploadBoxesByEditorId: [Int: FormStickedUploadBox] = [:]
-                var hiddenUploadBoxIds: Set<Int> = []
-                var pendingEditorId: Int?
-
+                var combined: (editorId: Int, uploadBox: FormStickedUploadBox?)? = nil
                 for (index, field) in fields.enumerated() {
                     if case let .editor(editor) = field, editor.flag.contains(.uploadable) {
-                        pendingEditorId = index
-                        continue
+                        combined = (index, nil)
+                    } else if case let .uploadbox(uploadBox, extensions) = field,
+                              let editorId = combined?.editorId {
+                        if uploadBox.flag == [.required, .uploadable] {
+                            combined = (editorId, .init(
+                                id: index,
+                                allowedExtensions: extensions,
+                                requiresAttachment: true
+                            ))
+                        } else if editorId == index - 1 {
+                            // if previous field is editor, that means editor supports upload
+                            combined = (editorId, .init(
+                                id: index,
+                                allowedExtensions: extensions,
+                                requiresAttachment: uploadBox.flag.contains(.required)
+                            ))
+                        }
                     }
-
-                    guard case let .uploadbox(uploadBox, extensions) = field,
-                          let editorId = pendingEditorId,
-                          case let .editor(editor) = fields[editorId] else {
-                        continue
-                    }
-
-                    let isMarkedPair = editor.flag == combinedFieldFlag && uploadBox.flag == combinedFieldFlag
-                    let isAdjacentPair = index == editorId - 1
-                    guard isMarkedPair || isAdjacentPair else { continue }
-
-                    uploadBoxesByEditorId[editorId] = FormStickedUploadBox(
-                        id: index,
-                        allowedExtensions: extensions,
-                        requiresAttachment: uploadBox.flag.contains(.required)
-                    )
-                    hiddenUploadBoxIds.insert(index)
-                    pendingEditorId = nil
                 }
                 
                 for (index, field) in fields.enumerated() {
@@ -383,7 +382,7 @@ public struct FormFeature: Reducer, Sendable {
                             placeholder: content.example,
                             flag: content.flag,
                             defaultText: content.defaultValue,
-                            uploadBox: uploadBoxesByEditorId[index]
+                            uploadBox: index == combined?.editorId ? combined?.uploadBox : nil
                         )
                         state.rows.append(.editor(editorState))
                         
@@ -414,7 +413,7 @@ public struct FormFeature: Reducer, Sendable {
                             description: content.description,
                             flag: content.flag,
                             allowedExtensions: extensions,
-                            isHidden: hiddenUploadBoxIds.contains(index)
+                            isHidden: index == combined?.uploadBox?.id
                         )
                         state.rows.append(.uploadBox(uploadboxState))
                     }
@@ -424,7 +423,7 @@ public struct FormFeature: Reducer, Sendable {
             case let .internal(.formResponse(.failure(error))):
                 print(error)
                 state.isFormLoading = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 
             case let .internal(.publishForm(flag: flag)):
                 state.isPublishing = true
@@ -508,7 +507,7 @@ public struct FormFeature: Reducer, Sendable {
             case let .internal(.noteResponse(.success(result))):
                 switch result {
                 case .error:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError())
                 case .reasonNotSet:
                     state.destination = .alert(.noteWithoutReason)
                 case .success:
@@ -517,13 +516,13 @@ public struct FormFeature: Reducer, Sendable {
                 
             case let .internal(.noteResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.reportResponse(.success(result))):
                 switch result {
                 case .error:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError())
                 case .tooShort:
                     state.destination = .alert(.reportIsTooShort)
                 case .success:
@@ -532,13 +531,13 @@ public struct FormFeature: Reducer, Sendable {
             
             case let .internal(.reportResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.simplePostResponse(.success(.success(post)))):
                 return .send(.delegate(.formSent(.post(post))))
                 
-            case let .internal(.simplePostResponse(.success(.failure(errorStatus)))):
+            case let .internal(.simplePostResponse(.success(.failure(errorStatus, errorMessage)))):
                 state.isPublishing = false
                 switch errorStatus {
                 case .premoderation:
@@ -550,12 +549,12 @@ public struct FormFeature: Reducer, Sendable {
                 case .attach:
                     state.destination = .alert(.attachToPreviousPost)
                 case .unknown:
-                    state.destination = .alert(.unknownError)
+                    state.destination = .alert(.unknownError(errorMessage))
                 }
             
             case let .internal(.simplePostResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
                 
             case let .internal(.templateResponse(.success(.success(result)))):
@@ -573,15 +572,21 @@ public struct FormFeature: Reducer, Sendable {
                     state.destination = .alert(.templateRequestHasBadParam)
                 case .sentToPremod:
                     state.destination = .alert(.topicIsSentToPremoderation)
-                case .fieldsError:
-                    state.destination = .alert(.notAllFieldsAreFilledInTemplate)
                 case .status(let status):
                     state.destination = .alert(.serverReturnStatusForTopic(status))
+                case .fieldsError(let errors):
+                    let description = errors.sorted { $0.key < $1.key }
+                        .compactMap { fieldIndex, errorMessage in
+                            guard state.rows.ids.contains(fieldIndex) else { return nil }
+                            return "[~\(fieldIndex + 1)]: \(errorMessage)"
+                        }
+                        .joined(separator: "\n\n")
+                    state.destination = .alert(.templateFieldsError(description))
                 }
                 
             case let .internal(.templateResponse(.failure(error))):
                 state.isPublishing = false
-                state.destination = .alert(.unknownError)
+                state.destination = .alert(.unknownError())
                 analyticsClient.capture(error)
             }
             
@@ -620,12 +625,24 @@ public extension AlertState where Action == FormFeature.Destination.Alert {
         }
     }
     
-    nonisolated(unsafe) static let notAllFieldsAreFilledInTemplate = AlertState {
-        TextState("Not all required fields are filled in", bundle: .module)
-    } actions: {
-        ButtonState {
-            TextState("OK")
-        }
+    nonisolated static func templateFieldsError(_ description: String) -> AlertState {
+        return AlertState(
+            title: {
+                TextState("Fields with errors:", bundle: .module)
+            },
+            actions: {
+                ButtonState {
+                    TextState("OK")
+                }
+            },
+            message: {
+                if !description.isEmpty {
+                    TextState(description)
+                } else {
+                    TextState("Not all required fields are correctly filled in", bundle: .module)
+                }
+            }
+        )
     }
     
     static func serverReturnStatusForTopic(_ status: Int) -> AlertState {
@@ -711,11 +728,20 @@ public extension AlertState where Action == FormFeature.Destination.Alert {
     
     // Common
     
-    nonisolated(unsafe) static let unknownError = AlertState {
-        TextState("Unknown form error", bundle: .module)
-    } actions: {
-        ButtonState {
-            TextState("OK")
-        }
+    nonisolated static func unknownError(_ message: String? = nil) -> AlertState {
+        return AlertState(
+            title: {
+                if let message {
+                    TextState(message)
+                } else {
+                    TextState("Unknown form error", bundle: .module)
+                }
+            },
+            actions: {
+                ButtonState {
+                    TextState("OK")
+                }
+            }
+        )
     }
 }

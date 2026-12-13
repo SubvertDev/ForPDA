@@ -127,7 +127,7 @@ public struct TopicParser {
     
     // MARK: - Form
     
-    public static func parsePostPreview(from string: String) throws(ParsingError) -> PreviewResponse {
+    public static func parsePostPreview(from string: String) throws(ParsingError) -> PreviewSendResponse {
         guard let data = string.data(using: .utf8) else {
             throw ParsingError.failedToCreateDataFromString
         }
@@ -136,13 +136,25 @@ public struct TopicParser {
             throw ParsingError.failedToCastDataToAny
         }
         
-        guard let content = array[safe: 2] as? String,
-              let attachmentsRaw = array[safe: 3] as? [[Any]],
-              let attachments = try? AttachmentParser.parseAttachment(attachmentsRaw) else {
+        guard let status = array[safe: 1] as? Int else {
             throw ParsingError.failedToCastFields
         }
         
-        return PreviewResponse(content: content, attachments: attachments)
+        switch status {
+        case 0:
+            guard let content = array[safe: 2] as? String,
+                  let attachmentsRaw = array[safe: 3] as? [[Any]],
+                  let attachments = try? AttachmentParser.parseAttachment(attachmentsRaw) else {
+                throw ParsingError.failedToCastFields
+            }
+            return .success(PreviewSend(content: content, attachments: attachments))
+            
+        default:
+            guard case let .failure(error, message) = try? parsePostSendResponse(from: string) else {
+                throw ParsingError.failedToCastFields
+            }
+            return .failure(.post(error, message))
+        }
     }
     
     public static func parsePostSendResponse(from string: String) throws(ParsingError) -> PostSendResponse {
@@ -154,17 +166,11 @@ public struct TopicParser {
             throw ParsingError.failedToCastDataToAny
         }
         
-        if array.count == 2 {
-            guard let statusRaw = array[safe: 1] as? Int else {
-                throw ParsingError.failedToCastFields
-            }
-            
-            guard let result = PostSendError(rawValue: statusRaw) else {
-                throw ParsingError.unknownStatus(statusRaw)
-            }
-            
-            return .failure(result)
-        } else {
+        guard let statusRaw = array[safe: 1] as? Int else {
+            throw ParsingError.failedToCastFields
+        }
+        
+        if statusRaw == 0 {
             guard let id = array[safe: 4] as? Int,
                   let topicId = array[safe: 2] as? Int,
                   let offset = array[safe: 3] as? Int else {
@@ -173,6 +179,15 @@ public struct TopicParser {
             
             let result = PostSend(id: id, topicId: topicId, offset: offset)
             return .success(result)
+        } else {
+            let message = array[safe: 2] as? String
+            let result = PostSendError(rawValue: statusRaw) ?? .unknown
+            
+            guard message != nil || result != .unknown else {
+                throw ParsingError.unknownStatus(statusRaw, nil)
+            }
+
+            return .failure(result, message)
         }
     }
     

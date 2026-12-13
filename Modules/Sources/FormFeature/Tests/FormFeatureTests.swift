@@ -90,7 +90,7 @@ struct FormFeatureTests {
         
         await store.receive(\.internal.reportResponse) {
             $0.isPublishing = false
-            $0.destination = .alert(.unknownError)
+            $0.destination = .alert(.unknownError())
         }
     }
     
@@ -159,7 +159,7 @@ struct FormFeatureTests {
             FormFeature()
         } withDependencies: {
             $0.apiClient.sendPost = { _ in
-                return .failure(.unknown)
+                return .failure(.unknown, nil)
             }
         }
         
@@ -191,7 +191,7 @@ struct FormFeatureTests {
         
         await store.receive(\.internal.simplePostResponse) {
             $0.isPublishing = false
-            $0.destination = .alert(.unknownError)
+            $0.destination = .alert(.unknownError())
         }
     }
     
@@ -211,7 +211,7 @@ struct FormFeatureTests {
         } withDependencies: {
             $0.apiClient.sendPost = { request in
                 if request.flag == 0 {
-                    return .failure(.attach)
+                    return .failure(.attach, nil)
                 } else {
                     return .success(PostSend(id: 0, topicId: 0, offset: 0))
                 }
@@ -309,7 +309,7 @@ struct FormFeatureTests {
         
         await store.receive(\.internal.simplePostResponse) {
             $0.isPublishing = false
-            $0.destination = .alert(.unknownError)
+            $0.destination = .alert(.unknownError())
         }
     }
     

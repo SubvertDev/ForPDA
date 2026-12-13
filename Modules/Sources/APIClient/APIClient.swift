@@ -80,8 +80,8 @@ public struct APIClient: Sendable {
     public var sendTemplate: @Sendable (_ id: Int, _ content: PDAPIDocument, _ isTopic: Bool) async throws -> TemplateSend
     public var getHistory: @Sendable (_ offset: Int, _ perPage: Int) async throws -> History
     public var getMentions: @Sendable (_ showPosts: Bool, _ offset: Int, _ perPage: Int) async throws -> Mentions
-    public var previewPost: @Sendable (_ request: PostPreviewRequest) async throws -> PreviewResponse
-    public var previewTemplate: @Sendable (_ id: Int, _ content: PDAPIDocument, _ isTopic: Bool) async throws -> PreviewResponse
+    public var previewPost: @Sendable (_ request: PostPreviewRequest) async throws -> PreviewSendResponse
+    public var previewTemplate: @Sendable (_ id: Int, _ content: PDAPIDocument, _ isTopic: Bool) async throws -> PreviewSendResponse
     public var sendPost: @Sendable (_ request: PostRequest) async throws -> PostSendResponse
     public var editPost: @Sendable (_ request: PostEditRequest) async throws -> PostSendResponse
     public var movePosts: @Sendable (_ ids: [Int], _ toTopicId: Int) async throws -> Bool
@@ -879,10 +879,10 @@ extension APIClient: DependencyKey {
                 return .mock
             },
             previewPost: { request in
-                return PreviewResponse(content: request.post.content, attachments: [.mock])
+                return .success(PreviewSend(content: request.post.content, attachments: [.mock]))
             },
             previewTemplate: { _, _, _ in
-                return PreviewResponse(content: "content", attachments: [.mock])
+                return .success(PreviewSend(content: "content", attachments: [.mock]))
             },
             sendPost: { _ in
                 return .success(PostSend(id: 0, topicId: 1, offset: 2))

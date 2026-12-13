@@ -26,7 +26,7 @@ public struct FormParser {
         return try parseFormFields(fields)
     }
     
-    public static func parseTemplatePreview(from string: String) throws(ParsingError) -> PreviewResponse {
+    public static func parseTemplatePreview(from string: String) throws(ParsingError) -> PreviewSendResponse {
         guard let data = string.data(using: .utf8) else {
             throw ParsingError.failedToCreateDataFromString
         }
@@ -35,14 +35,26 @@ public struct FormParser {
             throw ParsingError.failedToCastDataToAny
         }
         
-        guard let template = array[safe: 2] as? [Any],
-              let content = template[safe: 2] as? String,
-              let attachmentsRaw = template[safe: 3] as? [[Any]],
-              let attachments = try? AttachmentParser.parseAttachment(attachmentsRaw) else {
+        guard let status = array[safe: 1] as? Int else {
             throw ParsingError.failedToCastFields
         }
         
-        return PreviewResponse(content: content, attachments: attachments)
+        switch status {
+        case 0:
+            guard let template = array[safe: 2] as? [Any],
+                  let content = template[safe: 2] as? String,
+                  let attachmentsRaw = template[safe: 3] as? [[Any]],
+                  let attachments = try? AttachmentParser.parseAttachment(attachmentsRaw) else {
+                throw ParsingError.failedToCastFields
+            }
+            return .success(PreviewSend(content: content, attachments: attachments))
+            
+        default:
+            guard case let .failure(error) = try? parseTemplateSend(from: string) else {
+                throw ParsingError.failedToCastFields
+            }
+            return .failure(.template(error))
+        }
     }
     
     public static func parseTemplateSend(from string: String) throws(ParsingError) -> TemplateSend {
@@ -66,18 +78,25 @@ public struct FormParser {
                 switch response {
                 case let .success(post):
                     return .success(.post(post))
-                case let .failure(error):
-                    throw .unknownStatus(error.rawValue)
+                case let .failure(error, message):
+                    throw .unknownStatus(error.rawValue, message)
                 }
             } else {
                 return .success(.topic(id: array[safe: 2] as! Int))
             }
             
         case 5:
-            guard let errors = array[safe: 2] as? [Any] else {
+            guard let errorsRaw = array[safe: 2] as? [Any] else {
                 throw ParsingError.failedToCastFields
             }
-            return .failure(.fieldsError(errors.description))
+            var errors: [Int: String] = [:]
+            for (index, errorRaw) in errorsRaw.enumerated() {
+                guard let message = errorRaw as? String, !message.isEmpty else {
+                    continue
+                }
+                errors[index] = message
+            }
+            return .failure(.fieldsError(errors))
             
         case 3:
             return .failure(.badParam)

@@ -47,6 +47,16 @@
         }
       }
     },
+    "Fields with errors:" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поля с ошибками:"
+          }
+        }
+      }
+    },
     "Hide and Publish" : {
       "localizations" : {
         "ru" : {
@@ -129,12 +139,12 @@
         }
       }
     },
-    "Not all required fields are filled in" : {
+    "Not all required fields are correctly filled in" : {
       "localizations" : {
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заполните все обязательные поля"
+            "value" : "Корректно заполните все обязательные поля"
           }
         }
       }

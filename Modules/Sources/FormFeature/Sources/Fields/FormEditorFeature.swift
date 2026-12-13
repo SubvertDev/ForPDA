@@ -74,7 +74,8 @@ public struct FormEditorFeature: Reducer {
         func isValid() -> Bool {
             let isTextValid = !isRequired || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             let isAttachmentValid = uploadBox?.requiresAttachment != true || !getAttachments().isEmpty
-            return isTextValid && isAttachmentValid
+            let isAttachmentUploaded = !bbPanel.existsFiles.contains(where: { $0.isUploading })
+            return isTextValid && isAttachmentValid && isAttachmentUploaded
         }
     }
     
