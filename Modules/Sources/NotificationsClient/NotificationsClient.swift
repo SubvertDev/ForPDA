@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UserNotifications
 import ComposableArchitecture
 import ParsingClient
 import AnalyticsClient
@@ -229,6 +230,8 @@ extension NotificationsClient: DependencyKey {
                     
                     logger.info("Setting app notifications badge to \(badgeState.totalCount)")
                     try await center.setBadgeCount(badgeState.totalCount)
+                } catch let error as UNError where error.code == .notificationsNotAllowed {
+                    logger.info("Skipped app badge update because notifications are not allowed")
                 } catch {
                     analyticsClient.capture(error)
                 }
