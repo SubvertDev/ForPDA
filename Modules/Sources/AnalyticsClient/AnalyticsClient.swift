@@ -216,6 +216,9 @@ extension AnalyticsClient {
                 $0.profileAppStarts = true
             }
             options.enableAppHangTracking = false // False positives
+            options.experimental.metrickit.enabledDiagnosticReports = [
+                .hang, .cpuException, .diskWriteException, .appLaunch, .crash, .memoryException
+            ]
             options.enablePreWarmedAppStartTracing = true
             options.enableCoreDataTracing = false // I don't have CoreData
             options.enableUserInteractionTracing = false // Doesn't work with SwiftUI
@@ -226,6 +229,7 @@ extension AnalyticsClient {
             options.tracesSampleRate = 1.0
             options.diagnosticLevel = .warning
             
+            options.experimental.enableUIUpdateLinkFramesTracking = true
 
             options.beforeBreadcrumb = { breadcrumb in
                 shouldKeepBreadcrumb(category: breadcrumb.category, url: breadcrumb.data?["url"] as? String)
