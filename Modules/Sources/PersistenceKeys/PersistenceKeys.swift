@@ -53,9 +53,8 @@ extension SharedKey where Self == FileStorageKey<NotificationsCache>.Default {
 
 // MARK: - Post Drafts Cache
 
-extension SharedKey where Self == FileStorageKey<PostDraftsCache>.Default {
+extension SharedKey where Self == InMemoryKey<PostDraftsCache>.Default {
     public static var postDraftsCache: Self {
-        let url = URL.documentsDirectory.appending(component: "PostDraftsCache.json")
-        return Self[.fileStorage(url), default: PostDraftsCache.default]
+        Self[.inMemory("postDraftsCache"), default: PostDraftsCache.default]
     }
 }
