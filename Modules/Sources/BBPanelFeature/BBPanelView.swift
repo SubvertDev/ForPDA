@@ -22,10 +22,13 @@ public struct BBPanelView: View {
     
     @State private var selectedColor: Color = .clear
     
+    private let backgroundColor: Color?
+    
     // MARK: - Init
     
-    public init(store: StoreOf<BBPanelFeature>) {
+    public init(store: StoreOf<BBPanelFeature>, backgroundColor: Color? = nil) {
         self.store = store
+        self.backgroundColor = backgroundColor
     }
     
     // MARK: - Body
@@ -79,7 +82,7 @@ public struct BBPanelView: View {
                 }
                 .background {
                     RoundedRectangle(cornerRadius: isLiquidGlass ? 28 : 14)
-                        .fill(backgroundColors.primary)
+                        .fill(backgroundColor ?? backgroundColors.primary)
                 }
                 .onAppear {
                     send(.onAppear)

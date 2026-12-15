@@ -10,42 +10,90 @@ import Models
 
 public struct QMSChatParser {
     public static func parse(from string: String) throws -> QMSChat {
-        if let data = string.data(using: .utf8) {
-            do {
-                guard let array = try JSONSerialization.jsonObject(with: data, options: []) as? [Any] else { throw ParsingError.failedToCastDataToAny }
-                return QMSChat(
-                    id: array[2] as! Int,
-                    creationDate: Date(timeIntervalSince1970: array[3] as! TimeInterval),
-                    lastMessageDate: Date(timeIntervalSince1970: array[4] as! TimeInterval),
-                    name: array[5] as! String,
-                    partnerId: array[6] as! Int,
-                    partnerName: array[7] as! String,
-                    flag: array[8] as! Int,
-                    avatarUrl: URL(string: array[9] as! String),
-                    unknownId1: array[10] as! Int,
-                    totalCount: array[11] as! Int,
-                    unknownId2: array[12] as! Int,
-                    lastMessageId: array[13] as! Int,
-                    unreadCount: array[14] as! Int,
-                    messages: parseMessages(array[15] as! [[Any]])
-                )
-            } catch {
-                throw ParsingError.failedToSerializeData(error)
-            }
-        } else {
-            throw ParsingError.failedToCreateDataFromString
-        }
+        try JSONDecoder.decodeResponse(QMSChatResponse.self, from: string).chat
     }
-    
-    private static func parseMessages(_ array: [[Any]]) -> [QMSMessage] {
-        return array.map { message in
-            return QMSMessage(
-                id: message[0] as! Int,
-                senderId: message[1] as! Int,
-                date: Date(timeIntervalSince1970: message[2] as! TimeInterval),
-                text: message[3] as! String,
-                attachments: try! AttachmentParser.parseAttachment(message[4] as! [[Any]])
-            )
+}
+
+/**
+ Dialog view response
+ 0. response header
+ 1. response header
+ 2. dialog id
+ 3. creation date
+ 4. last message date
+ 5. dialog name
+ 6. partner id
+ 7. partner name
+ 8. partner flag
+ 9. partner avatar url
+ 10. unknown
+ 11. total messages count
+ 12. unknown
+ 13. last message id
+ 14. unread messages count
+ 15. messages, see `QMSMessageResponse`
+ */
+struct QMSChatResponse: Decodable {
+    let chat: QMSChat
+
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        try container.skip(2)
+        chat = QMSChat(
+            id: try container.decode(Int.self),
+            creationDate: try container.decodeDate(),
+            lastMessageDate: try container.decodeDate(),
+            name: try container.decode(String.self),
+            partnerId: try container.decode(Int.self),
+            partnerName: try container.decode(String.self),
+            flag: try container.decode(Int.self),
+            avatarUrl: try container.decodeURL(),
+            unknownId1: try container.decode(Int.self),
+            totalCount: try container.decode(Int.self),
+            unknownId2: try container.decode(Int.self),
+            lastMessageId: try container.decode(Int.self),
+            unreadCount: try container.decode(Int.self),
+            messages: try container.decode([QMSMessageResponse].self).map(\.message)
+        )
+    }
+}
+
+/**
+ Dialog message
+ 0. message id
+ 1. sender id
+ 2. date
+ 3. text
+ 4. attachments, same format as forum post attachments
+ */
+struct QMSMessageResponse: Decodable {
+    let message: QMSMessage
+
+    init(from decoder: any Decoder) throws {
+        var container = try decoder.unkeyedContainer()
+        let id = try container.decode(Int.self)
+        let senderId = try container.decode(Int.self)
+        let date = try container.decodeDate()
+        let text = try container.decode(String.self)
+        let attachmentsRaw = try container.decode([[JSONValue]].self)
+
+        let attachments: [Attachment]
+        do {
+            attachments = try AttachmentParser.parseAttachment(attachmentsRaw.map { $0.map(\.anyValue) })
+        } catch {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: container.codingPath,
+                debugDescription: "Message \(id) has invalid attachments",
+                underlyingError: error
+            ))
         }
+
+        message = QMSMessage(
+            id: id,
+            senderId: senderId,
+            date: date,
+            text: text,
+            attachments: attachments
+        )
     }
 }
