@@ -8,6 +8,7 @@
 import Foundation
 
 import AnalyticsClient
+import BookmarksFeature
 import DeeplinkHandler
 import Models
 import TCAExtensions
@@ -410,6 +411,12 @@ public struct StackTab: Reducer, Sendable {
             
         case let .history(.delegate(.openTopic(id: id, name: name, goTo: goTo))):
             state.path.append(.forum(.topic(TopicFeature.State(topicId: id, topicName: name, goTo: goTo))))
+            
+        case let .bookmarks(.delegate(.openFolder(id: id, name: name))):
+            state.path.append(.more(.bookmarks(BookmarksFeature.State(folderId: id, folderName: name))))
+            
+        case let .bookmarks(.delegate(.openURL(url))):
+            return handleInnerDeeplink(url: url, state: &state)
             
         case let .mentions(.delegate(.openArticle(sourceId: sourceId, targetId: targetId))):
             let articlePreview = ArticlePreview.innerDeeplink(id: sourceId)

@@ -53,6 +53,8 @@ extension ArticleFeature {
                         analytics.log(ArticleEvent.linkCopied(state.articlePreview.url))
                     case .shareLink:
                         analytics.log(ArticleEvent.linkShareOpened(state.articlePreview.url))
+                    case .addToBookmarks:
+                        analytics.log(ArticleEvent.bookmarkButtonTapped(state.articlePreview.url))
                     }
                     
                 case let .linkShared(success, url):

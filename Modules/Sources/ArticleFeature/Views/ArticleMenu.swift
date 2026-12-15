@@ -28,6 +28,14 @@ public struct ArticleMenu: View {
             ContextButton(text: LocalizedStringResource("Share Link", bundle: .module), symbol: .squareAndArrowUp) {
                 store.send(.menuActionTapped(.shareLink))
             }
+            
+            if store.isAuthorized {
+                Section {
+                    ContextButton(text: LocalizedStringResource("Add to bookmarks", bundle: .module), symbol: .bookmark) {
+                        store.send(.menuActionTapped(.addToBookmarks))
+                    }
+                }
+            }
         } label: {
             Image(systemSymbol: .ellipsis)
                 .font(.body)

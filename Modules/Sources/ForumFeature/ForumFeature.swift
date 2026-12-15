@@ -309,7 +309,19 @@ public struct ForumFeature: Reducer, Sendable {
                 case .tickets:
                     return .send(.delegate(.openTickets(forumId: state.forumId)))
                     
-                // TODO: sort, to bookmarks
+                case .toBookmarks:
+                    let name = state.forum?.name ?? state.forumName ?? ""
+                    return .run { [id = state.forumId, name] _ in
+                        let url = URL(string: "https://4pda.to/forum/index.php?showforum=\(id)")!
+                        let status = try await apiClient.addBookmark(0, name, .url(url: url))
+                        await toastClient.showToast(status ? .addedToBookmarks : .whoopsSomethingWentWrong)
+                        if status { notificationCenter.post(name: .bookmarksUpdated, object: nil) }
+                    } catch: { error, _ in
+                        analyticsClient.capture(error)
+                        await toastClient.showToast(.whoopsSomethingWentWrong)
+                    }
+                    
+                // TODO: sort
                 // TODO: Add analytics
                 default: return .none
                 }

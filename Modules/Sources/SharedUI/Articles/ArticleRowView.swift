@@ -14,7 +14,7 @@ public struct ArticleRowView: View {
     // MARK: - Enums
     
     public enum ContextAction {
-        case shareLink, copyLink, openInBrowser
+        case shareLink, copyLink, openInBrowser, addToBookmarks
     }
     
     // MARK: - Properties
@@ -30,6 +30,7 @@ public struct ArticleRowView: View {
     public let rowType: RowType
     public let bundle: Bundle
     public let isContextMenuSupported: Bool // used for search
+    public let isBookmarkSupported: Bool
     public let action: (ContextAction) -> Void
     
     private var isShort: Bool {
@@ -47,12 +48,14 @@ public struct ArticleRowView: View {
         rowType: RowType,
         bundle: Bundle,
         isContextMenuSupported: Bool = true,
+        isBookmarkSupported: Bool = false,
         action: @escaping (ContextAction) -> Void
     ) {
         self.state = state
         self.rowType = rowType
         self.bundle = bundle
         self.isContextMenuSupported = isContextMenuSupported
+        self.isBookmarkSupported = isBookmarkSupported
         self.action = action
     }
     
@@ -268,6 +271,14 @@ public struct ArticleRowView: View {
                 }
                 ContextButton(text: LocalizedStringResource("Open In Browser", bundle: .module), symbol: .safari) {
                     action(.openInBrowser)
+                }
+            }
+            
+            if isBookmarkSupported {
+                Section {
+                    ContextButton(text: LocalizedStringResource("Add to bookmarks", bundle: .module), symbol: .bookmark) {
+                        action(.addToBookmarks)
+                    }
                 }
             }
         }

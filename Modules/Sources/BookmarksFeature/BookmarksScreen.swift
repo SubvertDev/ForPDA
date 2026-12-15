@@ -11,99 +11,299 @@ import SFSafeSymbols
 import SharedUI
 import Models
 
+@ViewAction(for: BookmarksFeature.self)
 public struct BookmarksScreen: View {
-    
+
+    // MARK: - Properties
+
     @Perception.Bindable public var store: StoreOf<BookmarksFeature>
     @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
-    
+
+    // MARK: - Init
+
     public init(store: StoreOf<BookmarksFeature>) {
         self.store = store
     }
-    
+
+    // MARK: - Body
+
     public var body: some View {
         WithPerceptionTracking {
             ZStack {
                 backgroundColors.primary
                     .ignoresSafeArea()
-                
-                VStack(spacing: 0) {
-                    ComingSoonTape()
-                        .rotationEffect(Angle(degrees: 12))
-                        .padding(.bottom, 100)
-                    
-                    EmptyBookmarks()
-                    
-                    ComingSoonTape()
-                        .rotationEffect(Angle(degrees: -20))
-                        .padding(.top, 80)
+
+                Content()
+            }
+            .animation(.default, value: store.bookmarks)
+            .navigationTitle(navigationTitle)
+            ._toolbarTitleDisplayMode(store.folderName == nil ? .large : .inline)
+            .toolbar {
+                if store.isUserAuthorized {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            send(.createFolderButtonTapped)
+                        } label: {
+                            Image(systemSymbol: .folderBadgePlus)
+                        }
+                        .accessibilityLabel(Text("New Folder", bundle: .module))
+                    }
                 }
-                .frame(width: UIScreen.main.bounds.width)
             }
-            .navigationTitle(Text("Bookmarks", bundle: .module))
-            ._toolbarTitleDisplayMode(.large)
-            .toolbarBackground(backgroundColors.primary, for: .navigationBar)
-            .onAppear {
-                store.send(.onAppear)
+            .alert(
+                item: $store.destination.createFolder,
+                title: { _ in Text("New Folder", bundle: .module) }
+            ) { _ in
+                NameInput(confirmTitle: LocalizedStringResource("Create", bundle: .module)) {
+                    send(.createFolderConfirmed)
+                }
+            }
+            .alert(
+                item: $store.destination.rename,
+                title: { bookmark in
+                    bookmark.isFolder
+                    ? Text("Rename Folder", bundle: .module)
+                    : Text("Rename Bookmark", bundle: .module)
+                }
+            ) { bookmark in
+                NameInput(confirmTitle: LocalizedStringResource("Save", bundle: .module)) {
+                    send(.renameConfirmed(bookmark))
+                }
+            }
+            .confirmationDialog(
+                item: $store.destination.move,
+                titleVisibility: .visible,
+                title: { _ in Text("Move To", bundle: .module) }
+            ) { bookmark in
+                WithPerceptionTracking {
+                    ForEach(store.state.moveTargets(for: bookmark)) { target in
+                        Button(target.title) {
+                            send(.moveConfirmed(bookmark, toFolderId: target.id))
+                        }
+                    }
+                    Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) {}
+                }
+            } message: { bookmark in
+                if store.state.moveTargets(for: bookmark).isEmpty {
+                    Text("Create a folder first", bundle: .module)
+                }
+            }
+            .onFirstAppear {
+                send(.onFirstAppear)
             }
         }
     }
-    
-    // MARK: - Empty Screen
-    
-    @ViewBuilder
-    private func EmptyBookmarks() -> some View {
-        VStack(spacing: 0) {
-            Image(systemSymbol: .bookmark)
-                .font(.title)
-                .foregroundStyle(tintColor)
-                .frame(width: 48, height: 48)
-                .padding(.bottom, 8)
-            
-//            Text("No bookmarks", bundle: .module)
-            Text("Bookmarks will appear soon", bundle: .module)
-                .font(.title3)
-                .bold()
-                .foregroundColor(Color(.Labels.primary))
-                .padding(.bottom, 6)
-            
-//            Text("Tap “Add To Bookmarks” in article menu, to save it here", bundle: .module)
-            Text("They're currently in development, stay tuned for updates", bundle: .module)
-                .font(.footnote)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Color(.Labels.teritary))
-                .padding(.horizontal, 55)
+
+    private var navigationTitle: Text {
+        if let folderName = store.folderName {
+            return Text(folderName)
         }
+        return Text("Bookmarks", bundle: .module)
     }
-    
-    // MARK: Coming Soon Tape
-    
+
+    // MARK: - Content
+
     @ViewBuilder
-    private func ComingSoonTape() -> some View {
-        HStack(spacing: 8) {
-            ForEach(0..<6, id: \.self) { index in
-                Text("COMING SOON")
-                    .font(.footnote)
-                    .foregroundStyle(Color(.Labels.primaryInvariably))
-                    .fixedSize(horizontal: true, vertical: false)
-                    .lineLimit(1)
+    private func Content() -> some View {
+        if !store.isUserAuthorized {
+            GenericView(
+                systemSymbol: .bookmark,
+                title: LocalizedStringResource("Log in to see bookmarks", bundle: .module),
+                description: LocalizedStringResource("Bookmarks are synced with your 4PDA account", bundle: .module)
+            )
+            .padding(.horizontal, 55)
+        } else if store.hasError {
+            GenericView.GenericError {
+                send(.retryButtonTapped)
+            }
+            .padding(.horizontal, 55)
+        } else if store.isEmpty {
+            GenericView(
+                systemSymbol: .bookmark,
+                title: LocalizedStringResource("No bookmarks", bundle: .module),
+                description: LocalizedStringResource("Tap “Add To Bookmarks” in topic, forum or article menu, to save it here", bundle: .module)
+            )
+            .padding(.horizontal, 55)
+        } else if store.isLoading {
+            PDALoader()
+                .frame(width: 24, height: 24)
+        } else {
+            List {
+                Section {
+                    ForEach(store.bookmarks, id: \.id) { bookmark in
+                        BookmarkRow(bookmark)
+                    }
+                }
+                .listRowBackground(backgroundColors.tertiary)
+            }
+            .scrollContentBackground(.hidden)
+            .refreshable {
+                await send(.onRefresh).finish()
             }
         }
-        .frame(width: UIScreen.main.bounds.width * 2, height: 26)
-        .background(tintColor)
+    }
+
+    // MARK: - Bookmark Row
+
+    @ViewBuilder
+    private func BookmarkRow(_ bookmark: Bookmark) -> some View {
+        Button {
+            send(.bookmarkTapped(bookmark))
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemSymbol: bookmark.symbol)
+                    .font(.title2)
+                    .foregroundStyle(tintColor)
+                    .frame(width: 32)
+
+                Text(bookmark.name)
+                    .font(.body)
+                    .foregroundStyle(Color(.Labels.primary))
+                    .lineLimit(2)
+
+                Spacer(minLength: 0)
+
+                if bookmark.isFolder {
+                    Image(systemSymbol: .chevronRight)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color(.Labels.quintuple))
+                }
+            }
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+        .contextMenu {
+            if !bookmark.isFolder {
+                ContextButton(text: LocalizedStringResource("Copy Link", bundle: .module), symbol: .docOnDoc) {
+                    send(.contextMenu(.copyLink, bookmark))
+                }
+            }
+
+            if !bookmark.isSystem {
+                ContextButton(text: LocalizedStringResource("Rename", bundle: .module), symbol: .pencil) {
+                    send(.contextMenu(.rename, bookmark))
+                }
+
+                ContextButton(text: LocalizedStringResource("Move To Folder", bundle: .module), symbol: .folder) {
+                    send(.contextMenu(.move, bookmark))
+                }
+
+                ContextButton(text: LocalizedStringResource("Delete", bundle: .module), symbol: .trash, role: .destructive) {
+                    send(.contextMenu(.delete, bookmark))
+                }
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            if !bookmark.isSystem {
+                Button(role: .destructive) {
+                    send(.contextMenu(.delete, bookmark))
+                } label: {
+                    Label {
+                        Text("Delete", bundle: .module)
+                    } icon: {
+                        Image(systemSymbol: .trash)
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Name Input
+
+    @ViewBuilder
+    private func NameInput(confirmTitle: LocalizedStringResource, onConfirm: @escaping () -> Void) -> some View {
+        WithPerceptionTracking {
+            TextField(String(localized: "Name", bundle: .module), text: $store.nameInput)
+
+            Button(LocalizedStringResource("Cancel", bundle: .module), role: .cancel) {}
+
+            // Alert doesn't update `.disabled` while typing, so blank names are dropped in reducer
+            Button(confirmTitle, action: onConfirm)
+        }
+    }
+}
+
+// MARK: - Helpers
+
+private extension Bookmark {
+    var symbol: SFSymbol {
+        if isFolder { return .folder }
+        guard let link = absoluteURL?.absoluteString else { return .link }
+
+        switch true {
+        case link.contains("showtopic="):
+            return .textBubble
+        case link.contains("showforum="), link.contains("act=idx"):
+            return .bubbleLeftAndBubbleRight
+        case link.contains("showuser="):
+            return .person
+        case link.contains("act=qms"):
+            return .person2
+        case link.contains("devdb"):
+            return .iphone
+        default:
+            return .docText
+        }
     }
 }
 
 // MARK: - Previews
 
-#Preview {
-    NavigationStack {
+@MainActor
+private func bookmarksPreview(
+    isAuthorized: Bool = true,
+    state: BookmarksFeature.State = BookmarksFeature.State(),
+    bookmarks: @escaping @Sendable () async throws -> [Bookmark] = {
+        [.mockFolder, .mockForum, .mockTopic, .mockTopicPost, .mockUser, .mockArticle]
+    }
+) -> some View {
+    @Shared(.userSession) var userSession
+    $userSession.withLock { $0 = isAuthorized ? .mock : nil }
+
+    return NavigationStack {
         BookmarksScreen(
-            store: Store(
-                initialState: BookmarksFeature.State()
-            ) {
+            store: Store(initialState: state) {
                 BookmarksFeature()
+            } withDependencies: {
+                $0.apiClient = .previewValue
+                $0.apiClient.getBookmarksList = bookmarks
             }
         )
     }
+    .environment(\.tintColor, Color(.Theme.primary))
+}
+
+#Preview("Authorized") {
+    bookmarksPreview()
+}
+
+#Preview("Folder") {
+    bookmarksPreview(
+        state: BookmarksFeature.State(folderId: Bookmark.mockFolder.id, folderName: Bookmark.mockFolder.name),
+        bookmarks: { [.mockSubFolder] }
+    )
+}
+
+#Preview("Unauthorized") {
+    bookmarksPreview(isAuthorized: false)
+}
+
+#Preview("Empty") {
+    bookmarksPreview(bookmarks: { [] })
+}
+
+#Preview("Loading") {
+    bookmarksPreview(bookmarks: {
+        try await Task.sleep(for: .seconds(3600))
+        return []
+    })
+}
+
+#Preview("Error") {
+    bookmarksPreview(bookmarks: { throw URLError(.notConnectedToInternet) })
 }

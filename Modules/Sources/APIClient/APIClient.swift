@@ -60,6 +60,8 @@ public struct APIClient: Sendable {
     
     // Bookmarks
     public var getBookmarksList: @Sendable () async throws -> [Bookmark]
+    public var addBookmark: @Sendable (_ parentId: Int, _ name: String, _ format: Bookmark.Format) async throws -> Bool
+    public var modifyBookmark: @Sendable (_ bookmark: Bookmark) async throws -> Bool
     
     // Forum
     public var getForumsList: @Sendable (_ policy: CachePolicy) async throws -> AsyncThrowingStream<[ForumInfo], any Error>
@@ -354,6 +356,28 @@ extension APIClient: DependencyKey {
             getBookmarksList: {
                 let response = try await api.send(MemberCommand.Bookmarks.list)
                 return try await parser.parseBookmarksList(response)
+            },
+            addBookmark: { parentId, name, format in
+                let request = BookmarkRequest(
+                    parentId: parentId,
+                    name: name,
+                    number: 0,
+                    format: format.transferFormat,
+                    isDeleted: false
+                )
+                let response = try await api.send(MemberCommand.Bookmarks.add(data: request))
+                return Int(response.getResponseStatus()) == 0
+            },
+            modifyBookmark: { bookmark in
+                let request = BookmarkRequest(
+                    parentId: bookmark.parentId,
+                    name: bookmark.name,
+                    number: bookmark.number,
+                    format: bookmark.format.transferFormat,
+                    isDeleted: bookmark.deleted
+                )
+                let response = try await api.send(MemberCommand.Bookmarks.modify(id: bookmark.id, data: request))
+                return Int(response.getResponseStatus()) == 0
             },
             
             // MARK: - Forum
@@ -817,7 +841,13 @@ extension APIClient: DependencyKey {
                 return true
             },
             getBookmarksList: {
-                return [.mockArticle, .mockForum, .mockUser]
+                return [.mockFolder, .mockSubFolder, .mockArticle, .mockForum, .mockUser]
+            },
+            addBookmark: { _, _, _ in
+                return true
+            },
+            modifyBookmark: { _ in
+                return true
             },
             getForumsList: { _ in
                 return .finished()

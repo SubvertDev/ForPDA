@@ -459,6 +459,17 @@ public struct TopicFeature: Reducer, Sendable {
                         await toastClient.showToast(ToastMessage(text: Localization.linkCopied, haptic: .success))
                     }
                     
+                case .addToBookmarks:
+                    return .run { [id = state.topicId, name = topic.name] _ in
+                        let url = URL(string: "https://4pda.to/forum/index.php?showtopic=\(id)")!
+                        let status = try await apiClient.addBookmark(0, name, .url(url: url))
+                        await toastClient.showToast(status ? .addedToBookmarks : .whoopsSomethingWentWrong)
+                        if status { notificationCenter.post(name: .bookmarksUpdated, object: nil) }
+                    } catch: { error, _ in
+                        analyticsClient.capture(error)
+                        await toastClient.showToast(.whoopsSomethingWentWrong)
+                    }
+                    
                 case .setFavorite:
                     return .run { [id = state.topicId] send in
                         let request = SetFavoriteRequest(id: id, action: topic.isFavorite ? .delete : .add, type: .topic)
