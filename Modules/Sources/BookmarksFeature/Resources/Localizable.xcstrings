@@ -1,6 +1,125 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+  "Saving syncs the note to 4PDA as unencrypted bookmarks.": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "При сохранении заметка отправится на 4PDA в виде служебных закладок без шифрования."}}}},
+  "Save again to sync this note": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Сохраните заметку повторно для синхронизации"}}}},
+  "New folder": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Новая папка"}}}},
+  "Folder name": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Название папки"}}}},
+  "Create": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Создать"}}}},
+  "No folder": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Без папки"}}}},
+  "Move to folder": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Переместить в папку"}}}},
+  "Delete empty folder?": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Удалить пустую папку?"}}}},
+  "Back": {"localizations": {"ru": {"stringUnit": {"state": "translated", "value": "Назад"}}}},
+  "No results": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Ничего не найдено"
+        }
+      }
+    }
+  },
+  "Note": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Заметка"
+        }
+      }
+    }
+  },
+  "Only on this device": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Только на этом устройстве"
+        }
+      }
+    }
+  },
+  "Sync incomplete. Retry": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Синхронизация не завершена. Повторить"
+        }
+      }
+    }
+  },
+  "Synced with 4PDA": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Синхронизировано с 4PDA"
+        }
+      }
+    }
+  },
+  "Title, link or note": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Название, ссылка или заметка"
+        }
+      }
+    }
+  },
+  "Remove bookmark and note?": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Удалить закладку и заметку?"
+        }
+      }
+    }
+  },
+  "Remove": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Удалить"
+        }
+      }
+    }
+  },
+  "Cancel": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Отмена"
+        }
+      }
+    }
+  },
+  "The bookmark will also be removed from 4PDA.": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Закладка также будет удалена с 4PDA."
+        }
+      }
+    }
+  },
+  "Save": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Сохранить"
+        }
+      }
+    }
+  },
     "Bookmarks" : {
       "localizations" : {
         "ru" : {

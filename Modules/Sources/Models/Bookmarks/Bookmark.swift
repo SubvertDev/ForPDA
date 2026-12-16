@@ -18,6 +18,7 @@ public struct Bookmark: Codable, Hashable, Sendable {
     
     public enum Format: Codable, Sendable, Hashable {
         case folder
+        case removed
         case url(url: URL)
     }
     

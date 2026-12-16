@@ -87,12 +87,14 @@ extension TopicFeature {
                         analytics.log(TopicEvent.menuUserPostsInTopic(userId))
                     case .mentions(let postId):
                         analytics.log(TopicEvent.menuPostMentions(postId))
+                    case .savePost: break
                     case .copyLink(let postId):
                         analytics.log(TopicEvent.menuPostCopyLink(postId))
                     }
                     
                 case let .view(.contextMenu(option)):
                     switch option {
+                    case .saveTopic: break
                     case .copyLink:
                         analytics.log(TopicEvent.menuCopyLink)
                     case .openInBrowser:

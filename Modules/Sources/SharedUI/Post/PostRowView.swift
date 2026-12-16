@@ -301,6 +301,9 @@ public struct PostRowView: View {
             }
             
             Section {
+                ContextButton(text: LocalizedStringResource("Add bookmark", bundle: .module), symbol: .bookmark) {
+                    menuAction(.savePost(state.post.id, state.post.post.author.name))
+                }
                 ContextButton(text: LocalizedStringResource("Copy Link", bundle: .module), symbol: .docOnDoc) {
                     menuAction(.copyLink(state.post.id))
                 }

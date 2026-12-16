@@ -1,6 +1,11 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Bookmarks" : {
+      "localizations" : {
+        "ru" : { "stringUnit" : { "state" : "translated", "value" : "Закладки" } }
+      }
+    },
     "Articles" : {
       "localizations" : {
         "ru" : {

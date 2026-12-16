@@ -13,5 +13,6 @@ public enum PostMenuAction {
     case changeReputation(Int, Int, String)
     case userPostsInTopic(Int)
     case mentions(Int)
+    case savePost(Int, String)
     case copyLink(Int)
 }

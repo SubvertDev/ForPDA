@@ -22,6 +22,7 @@ import ForumFeature
 import TopicFeature
 import FavoritesRootFeature
 import FavoritesFeature
+import BookmarksFeature
 import ProfileFeature
 import AnnouncementFeature
 import HistoryFeature
@@ -165,6 +166,17 @@ public struct StackTab: Reducer, Sendable {
         case let .devDB(action):
             return handleDevDBPathNavigation(action: action, state: &state)
             
+        case let .bookmarks(.open(url)):
+            let parts = url.path.split(separator: "/")
+            if url.host == "4pda.to", parts.count == 4, parts[0].count == 4,
+               parts.allSatisfy({ Int($0) != nil }), let id = Int(parts[3]) {
+                let preview = ArticlePreview.innerDeeplink(id: id)
+                state.path.append(.articles(.article(ArticleFeature.State(articlePreview: preview))))
+                return .none
+            }
+            return handleInnerDeeplink(url: url, state: &state)
+        case .bookmarks:
+            return .none
         case let .favorites(action):
             return handleFavoritesPathNavigation(action: action, state: &state)
             

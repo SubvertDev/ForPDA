@@ -16,6 +16,7 @@ import DeviceSpecificationsFeature
 import DeviceTypeFeature
 import FavoritesRootFeature
 import FavoritesFeature
+import BookmarksFeature
 import ForumEventLogFeature
 import ForumFeature
 import ForumsListFeature
@@ -39,6 +40,7 @@ import MoreFeature
 public enum Path {
     case articles(Articles.Body = Articles.body)
     case devDB(DevDB.Body = DevDB.body)
+    case bookmarks(BookmarksFeature)
     case favorites(FavoritesFeature)
     case forum(Forum.Body = Forum.body)
     case tickets(Tickets.Body = Tickets.body)
@@ -125,6 +127,8 @@ extension Path {
         case let .devDB(path):
             DevDBViews(path)
             
+        case let .bookmarks(store):
+            BookmarksScreen(store: store)
         case let .favorites(store):
             FavoritesScreen(store: store)
                 .tracking(for: FavoritesScreen.self)

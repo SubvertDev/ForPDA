@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+  "Add bookmark": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Добавить в закладки"
+        }
+      }
+    }
+  },
+  "Saved on device": {
+    "localizations": {
+      "ru": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Закладка сохранена на устройстве"
+        }
+      }
+    }
+  },
     "%lld people voted" : {
       "localizations" : {
         "ru" : {

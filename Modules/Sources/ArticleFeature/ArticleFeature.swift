@@ -290,10 +290,10 @@ public struct ArticleFeature: Reducer, Sendable {
                 return .run { _ in await dismiss() }
                 
             case .bookmarkButtonTapped:
-                state.destination = .alert(.notImplemented)
+                BookmarkService.save(state.articlePreview.url, name: state.articlePreview.title)
                 return .run { _ in
-                    await hapticClient.play(.rigid)
-                }
+                        await toastClient.showToast(ToastMessage(text: LocalizedStringResource("Saved on device", bundle: .module), haptic: .success))
+                    }
                 
             case .notImplementedButtonTapped:
                 state.destination = .alert(.notImplemented)

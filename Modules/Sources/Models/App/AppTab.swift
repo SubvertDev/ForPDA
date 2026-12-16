@@ -11,8 +11,9 @@ import SFSafeSymbols
 public enum AppTab: Int, CaseIterable, Sendable, Codable {
     case articles = 0
     case favorites
-    case forum
-    case more
+    case bookmarks = 4
+    case forum = 2
+    case more = 3
     
     public var iconSymbol: SFSymbol {
         switch self {
@@ -20,6 +21,7 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return .docTextImage
         case .favorites:
             return .starBubble
+        case .bookmarks: return .bookmark
         case .forum:
             return .bubbleLeftAndBubbleRight
         case .more:
@@ -33,6 +35,7 @@ public enum AppTab: Int, CaseIterable, Sendable, Codable {
             return LocalizedStringResource("Articles", bundle: .module)
         case .favorites:
             return LocalizedStringResource("Favorites", bundle: .module)
+        case .bookmarks: return LocalizedStringResource("Bookmarks", bundle: .module)
         case .forum:
             return LocalizedStringResource("Forum", bundle: .module)
         case .more:

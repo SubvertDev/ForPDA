@@ -58,3 +58,9 @@ extension SharedKey where Self == InMemoryKey<PostDraftsCache>.Default {
         Self[.inMemory("postDraftsCache"), default: PostDraftsCache.default]
     }
 }
+
+extension SharedKey where Self == FileStorageKey<BookmarkShelf>.Default {
+    public static var bookmarkShelf: Self {
+        Self[.fileStorage(.documentsDirectory.appending(component: "BookmarkShelf-v1.json")), default: BookmarkShelf()]
+    }
+}

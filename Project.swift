@@ -926,6 +926,18 @@ let project = Project(
         // MARK: - Tests -
 
             .target(
+                name: "BookmarkShelfTests",
+                destinations: App.destinations,
+                product: .unitTests,
+                bundleId: App.bundleId + ".BookmarkShelf.Tests",
+                deploymentTargets: App.deploymentTargets,
+                infoPlist: .default,
+                sources: ["Modules/Tests/BookmarkShelfTests/**"],
+                dependencies: [.Internal.Models, .Internal.ParsingClient],
+                settings: .settings(base: .targetSettings, defaultSettings: .recommended)
+            ),
+
+            .target(
                 name: "AnalyticsClientTests",
                 destinations: App.destinations,
                 product: .unitTests,

@@ -200,6 +200,9 @@ public struct TopicScreen: View {
                 }
             }
             
+            ContextButton(text: LocalizedStringResource("Add bookmark", bundle: .module), symbol: .bookmark) {
+                send(.contextMenu(.saveTopic))
+            }
             ContextButton(text: LocalizedStringResource("Copy Link", bundle: .module), symbol: .docOnDoc) {
                 send(.contextMenu(.copyLink))
             }

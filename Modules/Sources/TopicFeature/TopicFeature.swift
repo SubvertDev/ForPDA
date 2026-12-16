@@ -451,6 +451,11 @@ public struct TopicFeature: Reducer, Sendable {
                     let url = URL(string: "https://4pda.to/forum/index.php?showtopic=\(topic.id)\(offset)\(modfilter)")!
                     return .run { _ in await open(url: url) }
                     
+                case .saveTopic:
+                    BookmarkService.save(URL(string: "https://4pda.to/forum/index.php?showtopic=\(topic.id)")!, name: topic.name)
+                    return .run { _ in
+                        await toastClient.showToast(ToastMessage(text: LocalizedStringResource("Saved on device", bundle: .module), haptic: .success))
+                    }
                 case .copyLink:
                     let offset = state.pageNavigation.offset > 0 ? "&st=\(state.pageNavigation.offset)" : ""
                     let modfilter = state.postsFilter != .exceptDeleted ? "&modfilter=\(state.postsFilter.modfilter!)" : ""
@@ -572,6 +577,13 @@ public struct TopicFeature: Reducer, Sendable {
                         sort: .dateDescSort
                     ))))
                     
+                case let .savePost(postID, author):
+                    let url = URL(string: "https://4pda.to/forum/index.php?showtopic=\(state.topicId)&view=findpost&p=\(postID)")!
+                    let title = state.topic?.name ?? state.topicName ?? "#\(postID)"
+                    BookmarkService.save(url, name: title + " · " + author)
+                    return .run { _ in
+                        await toastClient.showToast(ToastMessage(text: LocalizedStringResource("Saved on device", bundle: .module), haptic: .success))
+                    }
                 case .copyLink(let postId):
                     let link = "https://4pda.to/forum/index.php?showtopic=\(state.topicId)&view=findpost&p=\(postId)"
                     pasteboardClient.copy(link)

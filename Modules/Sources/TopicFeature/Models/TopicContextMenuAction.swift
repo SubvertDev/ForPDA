@@ -8,6 +8,7 @@
 public enum TopicContextMenuAction {
     case writePost
     case writePostWithTemplate
+    case saveTopic
     case copyLink
     case openInBrowser
     case goToEnd

@@ -123,9 +123,9 @@ public struct ArticleScreen: View {
         
         ToolbarItemGroup(placement: .topBarTrailing) {
             HStack(spacing: 8) {
-//                ToolbarButton(placement: .topBarTrailing, symbol: .bookmark) {
-//                    store.send(.bookmarkButtonTapped)
-//                }
+                Button { store.send(.bookmarkButtonTapped) } label: {
+                    Image(systemName: "bookmark").accessibilityLabel(Text(AppTab.bookmarks.title))
+                }
                 
                 ArticleMenu(store: store, isDark: navBarFullyVisible)
             }
