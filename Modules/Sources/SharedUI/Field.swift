@@ -181,15 +181,30 @@ public struct FieldContainer<F: Hashable, Content: View>: View {
 
 // MARK: - Selectable Text View
 
-private struct SelectableTextView: UIViewRepresentable {
+public struct SelectableTextView: UIViewRepresentable {
     @Binding var content: String
     @Binding var selection: NSRange?
     let placeholder: LocalizedStringResource
     let characterLimit: Int?
+    let maxHeight: CGFloat?
     
     static let placeholderColor = UIColor.lightGray
     
-    func makeUIView(context: Context) -> UITextView {
+    public init(
+        content: Binding<String>,
+        selection: Binding<NSRange?> = .constant(nil),
+        placeholder: LocalizedStringResource,
+        characterLimit: Int? = nil,
+        maxHeight: CGFloat? = nil
+    ) {
+        self._content = content
+        self._selection = selection
+        self.placeholder = placeholder
+        self.characterLimit = characterLimit
+        self.maxHeight = maxHeight
+    }
+    
+    public func makeUIView(context: Context) -> UITextView {
         let view = UITextView()
         view.text = content.isEmpty ? String(localized: placeholder) : content
         view.textColor = content.isEmpty ? Self.placeholderColor : UIColor.label
@@ -204,9 +219,15 @@ private struct SelectableTextView: UIViewRepresentable {
         return view
     }
     
-    func updateUIView(_ uiView: UITextView, context: Context) {
+    public func updateUIView(_ uiView: UITextView, context: Context) {
         if content.isEmpty {
-            if !uiView.isFirstResponder {
+            if uiView.isFirstResponder {
+                // content was cleared externally while editing
+                if !uiView.text.isEmpty {
+                    uiView.text = ""
+                }
+                uiView.textColor = .label
+            } else {
                 let placeholderText = String(localized: placeholder)
 
                 if uiView.text != placeholderText {
@@ -230,15 +251,28 @@ private struct SelectableTextView: UIViewRepresentable {
         }
     }
     
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    public func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
         guard let width = proposal.width else { return nil }
         let size = uiView.sizeThatFits(
             CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
         )
+        
+        if let maxHeight, size.height > maxHeight {
+            if !uiView.isScrollEnabled {
+                uiView.isScrollEnabled = true
+            }
+            return CGSize(width: width, height: maxHeight)
+        }
+        
+        if uiView.isScrollEnabled {
+            uiView.isScrollEnabled = false
+            uiView.contentOffset = .zero
+        }
+        
         return CGSize(width: width, height: ceil(size.height))
     }
     
-    func makeCoordinator() -> Coordinator {
+    public func makeCoordinator() -> Coordinator {
         return Coordinator(
             content: $content,
             selection: $selection,
@@ -247,7 +281,7 @@ private struct SelectableTextView: UIViewRepresentable {
         )
     }
     
-    final class Coordinator: NSObject, UITextViewDelegate {
+    public final class Coordinator: NSObject, UITextViewDelegate {
         var content: Binding<String>
         var selection: Binding<NSRange?>
         let characterLimit: Int?
@@ -265,29 +299,29 @@ private struct SelectableTextView: UIViewRepresentable {
             self.placeholder = placeholder
         }
         
-        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
+        public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
             if let characterLimit = characterLimit {
                 return textView.text.count + replacementText.count <= characterLimit
             }
             return true
         }
         
-        func textViewDidChangeSelection(_ textView: UITextView) {
+        public func textViewDidChangeSelection(_ textView: UITextView) {
             selection.wrappedValue = textView.selectedRange
         }
         
-        func textViewDidChange(_ textView: UITextView) {
+        public func textViewDidChange(_ textView: UITextView) {
             content.wrappedValue = textView.text
         }
         
-        func textViewDidBeginEditing(_ textView: UITextView) {
+        public func textViewDidBeginEditing(_ textView: UITextView) {
             if textView.textColor == placeholderColor {
                 textView.text = nil
                 textView.textColor = UIColor.label
             }
         }
         
-        func textViewDidEndEditing(_ textView: UITextView) {
+        public func textViewDidEndEditing(_ textView: UITextView) {
             if textView.text.isEmpty {
                 textView.text = String(localized: placeholder)
                 textView.textColor = placeholderColor

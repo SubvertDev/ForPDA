@@ -16,6 +16,7 @@ import NotificationsClient
 import TCAExtensions
 import ExyteChat
 import UploadBoxFeature
+import BBPanelFeature
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -54,6 +55,10 @@ public struct QMSFeature: Reducer, Sendable {
         var showUploadBox = false
         var upload = UploadBoxFeature.State(type: .qms, isQms: true)
         
+        var showBBPanel = false
+        var bbPanel = BBPanelFeature.State(for: .qms)
+        var textRange: NSRange? = nil
+        
         public var title: String {
             if let chat {
                 return chat.partnerName + " - " + chat.name
@@ -81,6 +86,7 @@ public struct QMSFeature: Reducer, Sendable {
         public enum View {
             case onAppear
             case paperclipButtonTapped
+            case bbButtonTapped
             case sendMessageButtonTapped(DraftMessage)
             case loadMoreTriggered
             case urlTapped(URL)
@@ -101,6 +107,7 @@ public struct QMSFeature: Reducer, Sendable {
         }
         
         case upload(UploadBoxFeature.Action)
+        case bbPanel(BBPanelFeature.Action)
     }
     
     // MARK: - Dependencies
@@ -119,6 +126,10 @@ public struct QMSFeature: Reducer, Sendable {
             UploadBoxFeature()
         }
         
+        Scope(\.bbPanel, action: \.bbPanel) {
+            BBPanelFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
             case let .upload(.delegate(.fileHasBeenTapped(serverId, name))):
@@ -128,7 +139,30 @@ public struct QMSFeature: Reducer, Sendable {
                 
                 return .send(.delegate(.handleUrl(url)))
                 
-            case .alert, .delegate, .upload:
+            case let .bbPanel(.delegate(.tagTapped(tag))):
+                if let nsRange = state.textRange,
+                   let range = Range(nsRange, in: state.draftText),
+                   !state.draftText.isEmpty {
+                    // If we're inserting bb code without selected range
+                    if range.isEmpty {
+                        let location = nsRange.location + tag.0.utf16.count
+                        state.draftText.insert(contentsOf: "\(tag.0)\(tag.1)", at: range.lowerBound)
+                        state.textRange = NSRange(location: location, length: 0)
+                    } else {
+                        state.draftText.insert(contentsOf: tag.1, at: range.upperBound)
+                        state.draftText.insert(contentsOf: tag.0, at: range.lowerBound)
+                        state.textRange = NSRange(
+                            location: nsRange.location + tag.0.utf16.count,
+                            length: nsRange.length
+                        )
+                    }
+                } else {
+                    state.draftText = "\(tag.0)\(tag.1)"
+                    state.textRange = NSRange(location: tag.0.utf16.count, length: 0)
+                }
+                return .none
+                
+            case .alert, .delegate, .upload, .bbPanel:
                 return .none
                 
             case .view(.paperclipButtonTapped):
@@ -136,6 +170,19 @@ public struct QMSFeature: Reducer, Sendable {
                 guard !(state.showUploadBox && state.upload.isAnyFileUploading) else { return .none }
                 
                 state.showUploadBox.toggle()
+                if state.showUploadBox {
+                    state.showBBPanel = false
+                }
+                return .none
+                
+            case .view(.bbButtonTapped):
+                // Don't switch panels while files are uploading
+                guard !(state.showUploadBox && state.upload.isAnyFileUploading) else { return .none }
+                
+                state.showBBPanel.toggle()
+                if state.showBBPanel {
+                    state.showUploadBox = false
+                }
                 return .none
                 
             case .view(.onAppear):

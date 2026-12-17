@@ -33,6 +33,22 @@
         }
       }
     },
+    "qms.bbpanel" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BB codes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Бб-коды"
+          }
+        }
+      }
+    },
     "qms.textfield.placeholder" : {
       "localizations" : {
         "en" : {

@@ -165,6 +165,7 @@ public struct BBPanelFeature: Reducer, Sendable {
                 return .none
                 
             case let .view(.fontSizeButtonTapped(size)):
+                state.viewState = .tags
                 return .send(.delegate(.tagTapped(("[SIZE=\(size)]", "[/SIZE]"))))
                 
             case .view(.returnTagsButtonTapped):

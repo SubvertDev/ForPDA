@@ -11,6 +11,7 @@ import SharedUI
 import SFSafeSymbols
 import ExyteChat
 import UploadBoxFeature
+import BBPanelFeature
 
 @ViewAction(for: QMSFeature.self)
 public struct QMSScreen: View {
@@ -36,32 +37,51 @@ public struct QMSScreen: View {
                     .ignoresSafeArea()
                 
                 if store.chat != nil {
-                    ChatView(messages: store.messages) { message in
-                        // send(.sendMessageButtonTapped(message))
-                    } inputViewBuilder: { text, _, _, inputViewStyle, inputViewActionClosure, _ in
-                        WithPerceptionTracking {
-                            Group {
-                                switch inputViewStyle {
-                                case .message:
-                                    InputView(text: text)
-                                case .signature:
-                                    EmptyView()
+                    ChatView(
+                        messages: store.messages,
+                        messageBuilder: { message, positionInGroup, positionInMessagesSection, _, _, _, _ in
+                            QMSMessageRow(
+                                message: message,
+                                positionInGroup: positionInGroup,
+                                positionInMessagesSection: positionInMessagesSection,
+                                onUrlTap: { url in send(.urlTapped(url)) }
+                            )
+                        },
+                        inputViewBuilder: { text, _, _, inputViewStyle, inputViewActionClosure, _ in
+                            WithPerceptionTracking {
+                                Group {
+                                    switch inputViewStyle {
+                                    case .message:
+                                        InputView(text: text)
+                                    case .signature:
+                                        EmptyView()
+                                    }
                                 }
                             }
+                        },
+                        messageMenuAction: { (action: ChatAction, _, message) in
+                            if case .copy = action {
+                                UIPasteboard.general.string = message.text
+                            }
+                        },
+                        localization: ChatLocalization(
+                            inputPlaceholder: String(localized: "Type a message..."),
+                            signatureText: String(localized: "Add signature..."),
+                            cancelButtonText: String(localized: "Cancel"),
+                            recentToggleText: String(localized: "Recents"),
+                            waitingForNetwork: String(localized: "Waiting for network"),
+                            recordingText: String(localized: "Recording..."),
+                            replyToText: String(localized: "Reply to")
+                        ),
+                        didSendMessage: { message in
+                            // send(.sendMessageButtonTapped(message))
                         }
-                    } messageMenuAction: { (action: ChatAction, _, message) in
-                        if case .copy = action {
-                            UIPasteboard.general.string = message.text
-                        }
-                    }
+                    )
                     .keyboardDismissMode(.interactive)
                     .enableLoadMore { _ in
                         await send(.loadMoreTriggered)
                     }
                     .linkPreviewsDisabled()
-                    .messageUseStyler { string in
-                        return QMSBuilder(text: string).build()
-                    }
                     .setAvailableInputs([.text])
                     .chatTheme(
                         ChatTheme(
@@ -99,11 +119,15 @@ public struct QMSScreen: View {
     
     private func InputView(text: Binding<String>) -> some View {
         VStack(spacing: 8) {
+            if store.showBBPanel {
+                BBPanelView(store: store.scope(\.bbPanel, action: \.bbPanel))
+            }
+            
             if store.showUploadBox {
                 UploadBoxView(store: store.scope(\.upload, action: \.upload))
             }
             
-            HStack(spacing: 12) {
+            HStack(alignment: .bottom, spacing: 12) {
                 #if DEBUG
                 if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
                     Button(String("+")) { text.wrappedValue += "text" }
@@ -112,10 +136,16 @@ public struct QMSScreen: View {
                 #endif
                 
                 paperclipButton
+                bbToggleButton
                 
-                TextField(String(""), text: text, prompt: Text("qms.textfield.placeholder", bundle: .module))
-                    .padding()
-                    .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
+                SelectableTextView(
+                    content: text,
+                    selection: $store.textRange,
+                    placeholder: LocalizedStringResource("qms.textfield.placeholder", bundle: .module),
+                    maxHeight: 120
+                )
+                .padding()
+                .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
                 
                 sendButton(text: text)
             }
@@ -123,8 +153,25 @@ public struct QMSScreen: View {
         .padding()
         .animation(.default, value: store.isSending)
         .animation(.default, value: store.showUploadBox)
+        .animation(.default, value: store.showBBPanel)
         .animation(.default, value: text.wrappedValue)
         .bind(text, to: $store.draftText)
+    }
+    
+    private var bbToggleButton: some View {
+        Button {
+            send(.bbButtonTapped)
+        } label: {
+            Circle()
+                .fill(Color(.Background.quaternary))
+                .frame(width: 44, height: 44)
+                .overlay {
+                    Image(systemSymbol: .bold)
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(store.showBBPanel ? Color(.Theme.primary) : Color(.systemGray))
+                }
+        }
+        .accessibilityLabel(Text("qms.bbpanel", bundle: .module))
     }
     
     private var paperclipButton: some View {
