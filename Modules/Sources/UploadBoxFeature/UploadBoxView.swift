@@ -52,23 +52,17 @@ public struct UploadBoxView: View {
                     action: \.destination.confirmationDialog
                 )
             )
-            .fileImporter(
-                isPresented: Binding($store.destination.fileImporter),
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: true,
-                onCompletion: { result in
-                    switch result {
-                    case let .success(urls):
-                        send(.fileImporterURLsRecieved(urls))
-                    case let .failure(error):
-                        if let error = error as? CocoaError, error.code == .userCancelled {
-                            // canceled by user
-                        } else {
-                            send(.fileImporterURLsRecievingFailure)
-                        }
-                    }
+            // UIKit-backed document picker: SwiftUI's .fileImporter has known
+            // bugs where "Open" does nothing and the completion never fires.
+            .background {
+                if case .fileImporter? = store.destination {
+                    DocumentPickerRepresentable(
+                        onPicked: { send(.fileImporterURLsRecieved($0)) },
+                        onCancel: { send(.fileImporterDismissed) }
+                    )
+                    .frame(width: 1, height: 1)
                 }
-            )
+            }
             .photosPicker(
                 isPresented: Binding($store.destination.photosPicker),
                 selection: $pickerItems,
