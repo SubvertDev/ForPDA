@@ -63,9 +63,10 @@ public struct UploadBoxFeature: Reducer, Sendable {
         let type: UploadBoxType
         public var allowedExtensions: [String]
         public var files: [UploadBoxFile]
+        public var isQms: Bool
         
         var uploadQueue: [UploadBoxFile.FileSource] = []
-        var isAnyFileUploading = false
+        public var isAnyFileUploading = false
         
         public var filesCount: Int {
             return files.count
@@ -74,11 +75,13 @@ public struct UploadBoxFeature: Reducer, Sendable {
         public init(
             type: UploadBoxType,
             allowedExtensions: [String] = [],
-            files: [UploadBoxFile] = []
+            files: [UploadBoxFile] = [],
+            isQms: Bool = false
         ) {
             self.type = type
             self.allowedExtensions = allowedExtensions
             self.files = files
+            self.isQms = isQms
         }
     }
     
@@ -337,7 +340,7 @@ public struct UploadBoxFeature: Reducer, Sendable {
             case let .internal(.uploadFile(file, url)):
                 state.isAnyFileUploading = true
                 
-                return .run(priority: .userInitiated, name: file.name) { send in
+                return .run(priority: .userInitiated, name: file.name) { [isQms = state.isQms] send in
                     if file.type == .file {
                         guard url.startAccessingSecurityScopedResource() else {
                             await send(.view(.fileUploadCanceled(file.id, .noAccessToSSR)))
@@ -358,7 +361,7 @@ public struct UploadBoxFeature: Reducer, Sendable {
                         return
                     }
                     
-                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: false)
+                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: isQms)
                     
                     await send(.delegate(.someFileUploading))
                     

@@ -34,7 +34,7 @@ public struct UploadBoxView: View {
             VStack(spacing: 6) {
                 WithPerceptionTracking {
                     switch store.type {
-                    case .bbPanel:
+                    case .bbPanel, .qms:
                         FilesGrid()
                     case .form:
                         if store.files.isEmpty {
@@ -120,6 +120,12 @@ public struct UploadBoxView: View {
     
     // MARK: - Files Grid
     
+    private var hintText: LocalizedStringKey {
+        store.type == .qms
+            ? "Files will be attached to the message"
+            : "The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post."
+    }
+    
     private func FilesGrid() -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
@@ -147,7 +153,7 @@ public struct UploadBoxView: View {
                             .font(.body)
                             .foregroundStyle(Color(.Labels.teritary))
                         
-                        Text("The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post.", bundle: .module)
+                        Text(hintText, bundle: .module)
                             .font(.footnote)
                             .foregroundStyle(Color(.Labels.teritary))
                     }

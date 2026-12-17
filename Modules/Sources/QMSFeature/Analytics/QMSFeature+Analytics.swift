@@ -19,7 +19,7 @@ extension QMSFeature {
         var body: some Reducer<State, Action> {
             Reduce<State, Action> { _, action in
                 switch action {
-                case .view(.onAppear), .internal, .delegate, .binding, .alert:
+                case .view(.onAppear), .view(.paperclipButtonTapped), .internal, .delegate, .binding, .alert, .upload:
                     break
                     
                 case let .view(.sendMessageButtonTapped(draft)):

@@ -17,6 +17,22 @@
         }
       }
     },
+    "qms.attach" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attach file"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прикрепить файл"
+          }
+        }
+      }
+    },
     "qms.textfield.placeholder" : {
       "localizations" : {
         "en" : {

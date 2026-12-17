@@ -8,4 +8,5 @@
 public enum UploadBoxType {
     case form
     case bbPanel
+    case qms
 }

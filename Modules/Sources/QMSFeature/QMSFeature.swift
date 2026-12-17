@@ -15,6 +15,7 @@ import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
 import ExyteChat
+import UploadBoxFeature
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -50,6 +51,9 @@ public struct QMSFeature: Reducer, Sendable {
         var draftText = ""
         var draftSnapshot = ""
         
+        var showUploadBox = false
+        var upload = UploadBoxFeature.State(type: .qms, isQms: true)
+        
         public var title: String {
             if let chat {
                 return chat.partnerName + " - " + chat.name
@@ -76,6 +80,7 @@ public struct QMSFeature: Reducer, Sendable {
         case view(View)
         public enum View {
             case onAppear
+            case paperclipButtonTapped
             case sendMessageButtonTapped(DraftMessage)
             case loadMoreTriggered
             case urlTapped(URL)
@@ -85,6 +90,7 @@ public struct QMSFeature: Reducer, Sendable {
         public enum Internal {
             case loadChat
             case chatLoaded(Result<QMSChat, any Error>, LoadKind)
+            case messageSendSucceeded
             case messageSendError(any Error)
         }
         
@@ -93,6 +99,8 @@ public struct QMSFeature: Reducer, Sendable {
             case handleUrl(URL)
             case fullyRead(_ userId: Int)
         }
+        
+        case upload(UploadBoxFeature.Action)
     }
     
     // MARK: - Dependencies
@@ -107,9 +115,27 @@ public struct QMSFeature: Reducer, Sendable {
     public var body: some Reducer<State, Action> {
         BindingReducer()
         
+        Scope(\.upload, action: \.upload) {
+            UploadBoxFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
-            case .alert, .delegate:
+            case let .upload(.delegate(.fileHasBeenTapped(serverId, name))):
+                guard let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let url = URL(string: "https://4pda.to/forum/dl/post/\(serverId)/\(encodedName)")
+                else { return .none }
+                
+                return .send(.delegate(.handleUrl(url)))
+                
+            case .alert, .delegate, .upload:
+                return .none
+                
+            case .view(.paperclipButtonTapped):
+                // Don't hide the box while files are uploading
+                guard !(state.showUploadBox && state.upload.isAnyFileUploading) else { return .none }
+                
+                state.showUploadBox.toggle()
                 return .none
                 
             case .view(.onAppear):
@@ -130,14 +156,21 @@ public struct QMSFeature: Reducer, Sendable {
                 ])
                 
             case let .view(.sendMessageButtonTapped(draftMessage)):
-                guard !state.isSending, !draftMessage.text.isEmpty else { return .none }
+                let attachIds = state.upload.files.compactMap(\.serverId)
+                
+                guard !state.isSending,
+                      !state.upload.isAnyFileUploading,
+                      !draftMessage.text.isEmpty || !attachIds.isEmpty
+                else { return .none }
                 
                 state.draftText = ""
                 state.draftSnapshot = draftMessage.text
                 state.isSending = true
+                state.showUploadBox = false
                 
-                return .run { [chatId = state.chatId, message = draftMessage.text] send in
-                    try await qmsClient.sendMessage(chatId: chatId, message: message)
+                return .run { [chatId = state.chatId, message = draftMessage.text, attachIds] send in
+                    try await qmsClient.sendMessage(chatId: chatId, message: message, attaches: attachIds)
+                    await send(.internal(.messageSendSucceeded))
                 } catch: { error, send in
                     await send(.internal(.messageSendError(error)))
                 }
@@ -153,9 +186,14 @@ public struct QMSFeature: Reducer, Sendable {
                     await send(.internal(.chatLoaded(result, .older)))
                 }
                 
+            case .internal(.messageSendSucceeded):
+                state.upload.files = []
+                return .none
+                
             case let .internal(.messageSendError(error)):
                 state.isSending = false
                 state.draftText = state.draftSnapshot
+                state.showUploadBox = !state.upload.files.isEmpty
                 state.alert = .somethingWentWrong
                 analyticsClient.capture(error)
                 return .none

@@ -10,6 +10,7 @@ import ComposableArchitecture
 import SharedUI
 import SFSafeSymbols
 import ExyteChat
+import UploadBoxFeature
 
 @ViewAction(for: QMSFeature.self)
 public struct QMSScreen: View {
@@ -97,46 +98,94 @@ public struct QMSScreen: View {
     }
     
     private func InputView(text: Binding<String>) -> some View {
-        HStack {
-            #if DEBUG
-            if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
-                Button(String("+")) { text.wrappedValue += "text" }
-                    .buttonStyle(.borderedProminent)
+        VStack(spacing: 8) {
+            if store.showUploadBox {
+                UploadBoxView(store: store.scope(\.upload, action: \.upload))
             }
-            #endif
             
-            TextField(String(""), text: text, prompt: Text("qms.textfield.placeholder", bundle: .module))
-                .padding()
-                .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
-            
-            Button {
-                if !text.wrappedValue.isEmpty {
-                    send(.sendMessageButtonTapped(
-                        DraftMessage(text: text.wrappedValue, medias: [], giphyMedia: nil, recording: nil, replyMessage: nil, createdAt: .now)
-                    ))
+            HStack(spacing: 12) {
+                #if DEBUG
+                if ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1" {
+                    Button(String("+")) { text.wrappedValue += "text" }
+                        .buttonStyle(.borderedProminent)
                 }
-            } label: {
-                Circle()
-                    .tint(Color(.Theme.primary))
-                    .frame(width: 44, height: 44)
-                    .overlay {
-                        if store.isSending {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(.white)
-                        } else {
-                            Image(systemSymbol: .arrowUp)
-                                .bold()
-                                .tint(.white)
-                        }
-                    }
+                #endif
+                
+                paperclipButton
+                
+                TextField(String(""), text: text, prompt: Text("qms.textfield.placeholder", bundle: .module))
+                    .padding()
+                    .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
+                
+                sendButton(text: text)
             }
-            .disabled(store.isSending)
         }
         .padding()
         .animation(.default, value: store.isSending)
+        .animation(.default, value: store.showUploadBox)
         .animation(.default, value: text.wrappedValue)
         .bind(text, to: $store.draftText)
+    }
+    
+    private var paperclipButton: some View {
+        let hasFiles = !store.upload.files.isEmpty
+        
+        return Button {
+            send(.paperclipButtonTapped)
+        } label: {
+            ZStack(alignment: .topTrailing) {
+                Circle()
+                    .fill(Color(.Background.quaternary))
+                    .frame(width: 44, height: 44)
+                    .overlay {
+                        Image(systemSymbol: .paperclip)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(store.showUploadBox || hasFiles ? Color(.Theme.primary) : Color(.systemGray))
+                    }
+                
+                if hasFiles {
+                    Text("\(store.upload.files.count)")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color.white)
+                        .frame(minWidth: 16, minHeight: 16)
+                        .background(Capsule().fill(Color(.Theme.primary)))
+                        .offset(x: 4, y: -4)
+                }
+            }
+        }
+        .accessibilityLabel(Text("qms.attach", bundle: .module))
+    }
+    
+    private func sendButton(text: Binding<String>) -> some View {
+        Button {
+            send(.sendMessageButtonTapped(
+                DraftMessage(text: text.wrappedValue, medias: [], giphyMedia: nil, recording: nil, replyMessage: nil, createdAt: .now)
+            ))
+        } label: {
+            Circle()
+                .tint(Color(.Theme.primary))
+                .frame(width: 44, height: 44)
+                .overlay {
+                    if store.isSending {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .tint(.white)
+                    } else {
+                        Image(systemSymbol: .arrowUp)
+                            .bold()
+                            .tint(.white)
+                    }
+                }
+        }
+        .disabled(!canSend(text: text))
+        .opacity(store.isSending || canSend(text: text) ? 1 : 0.4)
+    }
+    
+    private func canSend(text: Binding<String>) -> Bool {
+        let hasText = !text.wrappedValue.isEmpty
+        let hasFiles = store.upload.files.contains { $0.serverId != nil }
+        
+        return !store.isSending && !store.upload.isAnyFileUploading && (hasText || hasFiles)
     }
 }
 
