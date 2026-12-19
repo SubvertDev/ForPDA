@@ -149,38 +149,39 @@ struct QMSMessageRow: View {
         builtContent.nodes
     }
 
-    /// One previewable image: the thumbnail shown in the grid and the
-    /// full-resolution URL opened in the gallery.
+    /// One previewable image: the thumbnail shown in the grid plus the
+    /// attachment id the gallery uses to resolve the full-resolution URL.
     private struct PreviewImage {
         let thumb: URL
-        let full: URL
+        let attachmentId: Int?
     }
 
     private var previewImages: [PreviewImage] {
         var result: [PreviewImage] = []
         var seen = Set<URL>()
-        func add(thumb: URL, full: URL) {
+        func add(_ thumb: URL, id: Int?) {
             guard seen.insert(thumb).inserted else { return }
-            result.append(PreviewImage(thumb: thumb, full: full))
+            result.append(PreviewImage(thumb: thumb, attachmentId: id))
         }
         // Dictionary-backed attachments (kept fresh via AttachmentsIndex).
+        // Only metadata.url is usable here: the legacy download link is
+        // behind a Cloudflare challenge that Nuke cannot pass (black image).
         for attachment in imageAttachments {
-            let thumb = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
-            // metadata.url can be a scaled preview — open the original file.
-            let full = attachment.metadata?.fullUrl ?? QMSScreen.dlURL(for: attachment)
-            add(thumb: thumb, full: full)
+            if let thumb = attachment.metadata?.url {
+                add(thumb, id: attachment.id)
+            }
         }
         // The message value itself carries its image attachments — value data
         // shared by the list row and the long-press menu, independent of when
         // the row's dictionary closure was captured.
         for attachment in message.attachments where attachment.type == .image {
-            add(thumb: attachment.thumbnail, full: attachment.full)
+            add(attachment.thumbnail, id: Int(attachment.id))
         }
         for url in processed.imageUrls {
-            add(thumb: url, full: url)
+            add(url, id: nil)
         }
         for url in builtContent.imageUrls {
-            add(thumb: url, full: url)
+            add(url, id: nil)
         }
         return result
     }
@@ -246,11 +247,13 @@ struct QMSMessageRow: View {
     private func galleryModel(for url: URL) -> GalleryModel {
         let images = previewImages
         let index = images.firstIndex(where: { $0.thumb == url }) ?? 0
-        // Open the full-resolution URLs directly: the gallery only swaps in
-        // getAttachment() links when ids are provided (forum path), and the
-        // legacy download link already serves the original file.
+        // Thumbnails render immediately; the gallery upgrades attachment
+        // entries to full-resolution URLs via getAttachment(id:) — the same
+        // proven path the forum gallery uses. Text-derived images (-1) have
+        // no attachment id and keep their direct, full-size URLs.
         return GalleryModel(
-            urls: images.map(\.full),
+            urls: images.map(\.thumb),
+            ids: images.map { $0.attachmentId ?? -1 },
             selectedId: index
         )
     }
@@ -292,12 +295,15 @@ struct QMSMessageRow: View {
 
     // MARK: - Attachment previews
 
+    // Images without metadata have no Nuke-loadable URL (the legacy
+    // download link is Cloudflare-challenged) — keep them as file cards
+    // that open in QuickLook, which does pass the challenge.
     private var imageAttachments: [Models.Attachment] {
-        attachments.filter { $0.type == .image }
+        attachments.filter { $0.type == .image && $0.metadata != nil }
     }
 
     private var fileAttachments: [Models.Attachment] {
-        attachments.filter { $0.type != .image }
+        attachments.filter { !($0.type == .image && $0.metadata != nil) }
     }
 
     private enum PreviewMetrics {

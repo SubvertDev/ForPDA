@@ -392,15 +392,16 @@ public struct QMSFeature: Reducer, Sendable {
                 text: remoteMessage.text,
                 // Carry image URLs on the message value itself so previews do
                 // not depend on when the row's dictionary closure was built —
-                // the list row and the long-press menu always agree.
+                // the list row and the long-press menu always agree. Only
+                // metadata-backed images qualify: the legacy download link is
+                // Cloudflare-challenged and renders as black in Nuke (those
+                // attachments stay file cards instead).
                 attachments: remoteMessage.attachments.compactMap { attachment -> ExyteChat.Attachment? in
-                    guard attachment.type == .image else { return nil }
-                    let thumb = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
-                    let full = attachment.metadata?.fullUrl ?? QMSScreen.dlURL(for: attachment)
+                    guard attachment.type == .image, let metadata = attachment.metadata else { return nil }
                     return ExyteChat.Attachment(
                         id: String(attachment.id),
-                        thumbnail: thumb,
-                        full: full,
+                        thumbnail: metadata.url,
+                        full: metadata.fullUrl ?? metadata.url,
                         type: .image
                     )
                 }
