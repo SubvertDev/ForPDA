@@ -149,31 +149,44 @@ struct QMSMessageRow: View {
         builtContent.nodes
     }
 
-    /// Every image that belongs to this message: attachment thumbnails first,
-    /// then images extracted from `[img]` tags in the text.
-    private var allImageUrls: [URL] {
-        var urls: [URL] = []
+    /// One previewable image: the thumbnail shown in the grid and the
+    /// full-resolution URL opened in the gallery.
+    private struct PreviewImage {
+        let thumb: URL
+        let full: URL
+    }
+
+    private var previewImages: [PreviewImage] {
+        var result: [PreviewImage] = []
+        var seen = Set<URL>()
+        func add(thumb: URL, full: URL) {
+            guard seen.insert(thumb).inserted else { return }
+            result.append(PreviewImage(thumb: thumb, full: full))
+        }
+        // Dictionary-backed attachments (kept fresh via AttachmentsIndex).
+        for attachment in imageAttachments {
+            let thumb = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
+            // metadata.url can be a scaled preview — open the original file.
+            let full = attachment.metadata?.fullUrl ?? QMSScreen.dlURL(for: attachment)
+            add(thumb: thumb, full: full)
+        }
         // The message value itself carries its image attachments — value data
         // shared by the list row and the long-press menu, independent of when
         // the row's dictionary closure was captured.
         for attachment in message.attachments where attachment.type == .image {
-            if !urls.contains(attachment.full) {
-                urls.append(attachment.full)
-            }
+            add(thumb: attachment.thumbnail, full: attachment.full)
         }
-        for attachment in imageAttachments {
-            let url = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
-            if !urls.contains(url) {
-                urls.append(url)
-            }
+        for url in processed.imageUrls {
+            add(thumb: url, full: url)
         }
-        for url in processed.imageUrls where !urls.contains(url) {
-            urls.append(url)
+        for url in builtContent.imageUrls {
+            add(thumb: url, full: url)
         }
-        for url in builtContent.imageUrls where !urls.contains(url) {
-            urls.append(url)
-        }
-        return urls
+        return result
+    }
+
+    private var allImageUrls: [URL] {
+        previewImages.map(\.thumb)
     }
 
     /// Removes remote-image attachments embedded in text nodes — BB `[img]`
@@ -231,10 +244,14 @@ struct QMSMessageRow: View {
     }
 
     private func galleryModel(for url: URL) -> GalleryModel {
-        let urls = allImageUrls
+        let images = previewImages
+        let index = images.firstIndex(where: { $0.thumb == url }) ?? 0
+        // Open the full-resolution URLs directly: the gallery only swaps in
+        // getAttachment() links when ids are provided (forum path), and the
+        // legacy download link already serves the original file.
         return GalleryModel(
-            urls: urls,
-            selectedId: urls.firstIndex(of: url) ?? 0
+            urls: images.map(\.full),
+            selectedId: index
         )
     }
 

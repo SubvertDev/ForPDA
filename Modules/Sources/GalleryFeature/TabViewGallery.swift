@@ -192,14 +192,18 @@ public struct TabViewGallery: View {
     
     
     private func loadFullImages() {
-        guard let ids else { return }
+        // ids must be aligned 1:1 with gallery urls; non-positive ids mark
+        // entries whose URL already points at the full-size file.
+        guard let ids, ids.count == gallery.count, selectedImageID < gallery.count else { return }
         let mainId = ids[selectedImageID]
         _ = Task {
             @Dependency(\.apiClient) var api
-            let url = try await api.getAttachment(id: mainId)
-            gallery[selectedImageID] = url
-            
-            for (index, id) in ids.enumerated() where id != mainId {
+            if mainId > 0 {
+                let url = try await api.getAttachment(id: mainId)
+                gallery[selectedImageID] = url
+            }
+
+            for (index, id) in ids.enumerated() where id > 0 && id != mainId {
                 let url = try await api.getAttachment(id: id)
                 gallery[index] = url
             }
@@ -207,10 +211,15 @@ public struct TabViewGallery: View {
     }
     
     private func deleteTempFiles() {
+        // Delete only the share-preload files written by preloadImage().
+        // Wiping the whole temporary directory also killed pending upload
+        // copies (PhotosPickerMedia), making later uploads fail with
+        // "Unable to access security scoped resource".
         let temporaryDirectory = FileManager.default.temporaryDirectory
         do {
             let fileURLs = try FileManager.default.contentsOfDirectory(at: temporaryDirectory, includingPropertiesForKeys: nil)
-            for fileURL in fileURLs {
+            for fileURL in fileURLs
+            where fileURL.lastPathComponent.hasPrefix("image") && fileURL.pathExtension == "jpg" {
                 try FileManager.default.removeItem(at: fileURL)
             }
         } catch {

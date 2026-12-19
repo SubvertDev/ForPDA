@@ -395,8 +395,14 @@ public struct QMSFeature: Reducer, Sendable {
                 // the list row and the long-press menu always agree.
                 attachments: remoteMessage.attachments.compactMap { attachment -> ExyteChat.Attachment? in
                     guard attachment.type == .image else { return nil }
-                    let url = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
-                    return ExyteChat.Attachment(id: String(attachment.id), url: url, type: .image)
+                    let thumb = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
+                    let full = attachment.metadata?.fullUrl ?? QMSScreen.dlURL(for: attachment)
+                    return ExyteChat.Attachment(
+                        id: String(attachment.id),
+                        thumbnail: thumb,
+                        full: full,
+                        type: .image
+                    )
                 }
             )
         }
