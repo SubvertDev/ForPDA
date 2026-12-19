@@ -9,6 +9,11 @@ import Foundation
 import BBBuilder
 import SharedUI
 import TopicBuilder
+import Models
+import NukeUI
+import SkeletonUI
+import SFSafeSymbols
+import GalleryFeature
 
 /// Chat row rendered through QMS's custom `messageBuilder`.
 ///
@@ -24,7 +29,10 @@ struct QMSMessageRow: View {
     let message: Message
     let positionInGroup: PositionInUserGroup
     let positionInMessagesSection: PositionInMessagesSection
+    let attachments: [Models.Attachment]
     let onUrlTap: (URL) -> Void
+    let onImageTap: (GalleryModel) -> Void
+    let onFileTap: (Models.Attachment) -> Void
 
     // Mirrors ExyteChat's MessageView layout constants.
     private enum Metrics {
@@ -121,8 +129,113 @@ struct QMSMessageRow: View {
 
     // MARK: - Bubble
 
+    private var processed: (text: String, imageUrls: [URL]) {
+        Self.preprocessed(message.text)
+    }
+
+    private struct BuiltContent {
+        let nodes: [UITopicType]
+        let imageUrls: [URL]
+    }
+
+    private var builtContent: BuiltContent {
+        var urls: [URL] = []
+        let built = TopicNodeBuilder(text: processed.text, attachments: []).build()
+        let nodes = built.compactMap { extractRemoteImages(from: $0, urls: &urls) }
+        return BuiltContent(nodes: nodes, imageUrls: urls)
+    }
+
     private var forumNodes: [UITopicType] {
-        TopicNodeBuilder(text: Self.preprocessed(message.text), attachments: []).build()
+        builtContent.nodes
+    }
+
+    /// Every image that belongs to this message: attachment thumbnails first,
+    /// then images extracted from `[img]` tags in the text.
+    private var allImageUrls: [URL] {
+        var urls: [URL] = []
+        // The message value itself carries its image attachments — value data
+        // shared by the list row and the long-press menu, independent of when
+        // the row's dictionary closure was captured.
+        for attachment in message.attachments where attachment.type == .image {
+            if !urls.contains(attachment.full) {
+                urls.append(attachment.full)
+            }
+        }
+        for attachment in imageAttachments {
+            let url = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
+            if !urls.contains(url) {
+                urls.append(url)
+            }
+        }
+        for url in processed.imageUrls where !urls.contains(url) {
+            urls.append(url)
+        }
+        for url in builtContent.imageUrls where !urls.contains(url) {
+            urls.append(url)
+        }
+        return urls
+    }
+
+    /// Removes remote-image attachments embedded in text nodes — BB `[img]`
+    /// tags become `AsyncTextAttachment`s sized for a full-width forum post,
+    /// which overflow a narrow chat bubble — and collects their URLs for the
+    /// thumbnail grid. Local attachments (smiles, snapback icons) stay.
+    private func extractRemoteImages(from node: UITopicType, urls: inout [URL]) -> UITopicType? {
+        switch node {
+        case .image(let url):
+            urls.append(url)
+            return nil
+
+        case .text(let attributed):
+            let mutable = NSMutableAttributedString(
+                attributedString: NSAttributedString(attributed)
+            )
+            var found: [(url: URL, range: NSRange)] = []
+            mutable.enumerateAttribute(
+                .attachment,
+                in: NSRange(location: 0, length: mutable.length)
+            ) { value, range, _ in
+                guard let attachment = value as? AsyncTextAttachment,
+                      let url = attachment.attachmentUrl else { return }
+                found.append((url, range))
+            }
+            guard !found.isEmpty else { return node }
+            for item in found.reversed() {
+                urls.append(item.url)
+                mutable.deleteCharacters(in: item.range)
+            }
+            return .text(AttributedString(mutable))
+
+        case .left(let children):
+            return .left(children.compactMap { extractRemoteImages(from: $0, urls: &urls) })
+        case .right(let children):
+            return .right(children.compactMap { extractRemoteImages(from: $0, urls: &urls) })
+        case .center(let children):
+            return .center(children.compactMap { extractRemoteImages(from: $0, urls: &urls) })
+        case .spoiler(let children, let attributed):
+            return .spoiler(children.compactMap { extractRemoteImages(from: $0, urls: &urls) }, attributed)
+        case .quote(let children, let type):
+            return .quote(children.compactMap { extractRemoteImages(from: $0, urls: &urls) }, type)
+        case .hide(let children, let count):
+            return .hide(children.compactMap { extractRemoteImages(from: $0, urls: &urls) }, count)
+        case .list(let children, let type):
+            return .list(children.compactMap { extractRemoteImages(from: $0, urls: &urls) }, type)
+        case .notice(let children, let type):
+            return .notice(children.compactMap { extractRemoteImages(from: $0, urls: &urls) }, type)
+        case .bullet(let children):
+            return .bullet(children.compactMap { extractRemoteImages(from: $0, urls: &urls) })
+
+        default:
+            return node
+        }
+    }
+
+    private func galleryModel(for url: URL) -> GalleryModel {
+        let urls = allImageUrls
+        return GalleryModel(
+            urls: urls,
+            selectedId: urls.firstIndex(of: url) ?? 0
+        )
     }
 
     @ViewBuilder
@@ -130,6 +243,16 @@ struct QMSMessageRow: View {
         let nodes = forumNodes
 
         VStack(alignment: isMine ? .trailing : .leading, spacing: 4) {
+            // Gate on the actual preview content, not just the dictionary
+            // parameter: ExyteChat's table coordinator freezes the builder
+            // closure from its first evaluation, so `attachments` can be stale
+            // for messages sent later while `message.attachments` and the
+            // text-derived URLs are always fresh.
+            if !attachments.isEmpty || !allImageUrls.isEmpty {
+                previews
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             if isCompact(nodes) {
                 HStack(alignment: .lastTextBaseline, spacing: 12) {
                     content(nodes)
@@ -150,6 +273,120 @@ struct QMSMessageRow: View {
         }
     }
 
+    // MARK: - Attachment previews
+
+    private var imageAttachments: [Models.Attachment] {
+        attachments.filter { $0.type == .image }
+    }
+
+    private var fileAttachments: [Models.Attachment] {
+        attachments.filter { $0.type != .image }
+    }
+
+    private enum PreviewMetrics {
+        static let thumbSize: CGFloat = 64
+        static let spacing: CGFloat = 6
+        static let columns = 4
+        /// A 4 × 2 grid; anything past it collapses into a "+N" cell.
+        static let maxVisibleImages = 8
+    }
+
+    private var previews: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !allImageUrls.isEmpty {
+                let hasOverflow = allImageUrls.count > PreviewMetrics.maxVisibleImages
+                let visible = Array(
+                    allImageUrls.prefix(
+                        hasOverflow ? PreviewMetrics.maxVisibleImages - 1 : PreviewMetrics.maxVisibleImages
+                    )
+                )
+                LazyVGrid(
+                    columns: Array(
+                        repeating: GridItem(.fixed(PreviewMetrics.thumbSize), spacing: PreviewMetrics.spacing),
+                        count: PreviewMetrics.columns
+                    ),
+                    spacing: PreviewMetrics.spacing
+                ) {
+                    ForEach(visible, id: \.self) { url in
+                        attachmentThumbnail(url)
+                    }
+                    if hasOverflow {
+                        moreCell(
+                            count: allImageUrls.count - visible.count,
+                            firstHiddenURL: allImageUrls[visible.count]
+                        )
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            ForEach(fileAttachments, id: \.id) { attachment in
+                fileCard(attachment)
+            }
+        }
+    }
+
+    /// Overflow cell of the preview grid: "+N" over a dimmed backdrop.
+    /// Tapping opens the gallery at the first hidden image.
+    private func moreCell(count: Int, firstHiddenURL: URL) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8)
+                .fill(Color.black.opacity(0.45))
+            Text("+\(count)")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: PreviewMetrics.thumbSize, height: PreviewMetrics.thumbSize)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture { onImageTap(galleryModel(for: firstHiddenURL)) }
+    }
+
+    private func attachmentThumbnail(_ url: URL) -> some View {
+        return LazyImage(url: url) { state in
+            Group {
+                if let image = state.image {
+                    image.resizable().scaledToFill()
+                } else {
+                    Color(.Background.quaternary)
+                }
+            }
+            .skeleton(with: state.isLoading, shape: .rectangle)
+        }
+        // Explicit fixed size: layout cannot grow beyond the compact cell
+        // no matter what the image reports as its intrinsic size.
+        .frame(width: PreviewMetrics.thumbSize, height: PreviewMetrics.thumbSize)
+        .clipped()
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture { onImageTap(galleryModel(for: url)) }
+    }
+
+    private func fileCard(_ attachment: Models.Attachment) -> some View {
+        HStack(spacing: 8) {
+            Image(systemSymbol: .docFill)
+                .font(.title3)
+                .foregroundStyle(Color(.Theme.primary))
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text(attachment.name)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundStyle(Color(.Labels.primary))
+
+                Text(attachment.sizeString)
+                    .font(.caption2)
+                    .foregroundStyle(Color(.systemGray))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 200, alignment: .leading)
+        .contentShape(Rectangle())
+        .onTapGesture { onFileTap(attachment) }
+    }
+
     private func content(_ nodes: [UITopicType]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(nodes, id: \.self) { node in
@@ -158,8 +395,14 @@ struct QMSMessageRow: View {
                     nestLevel: 1,
                     attachments: [],
                     userSession: nil,
-                    onUrlTap: onUrlTap
+                    onUrlTap: onUrlTap,
+                    onImageTap: { url in onImageTap(galleryModel(for: url)) }
                 )
+                // Keep any drawing (inline images, attachments) inside the
+                // bubble width — scaledToFill content must not bleed over
+                // neighbouring messages.
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
             }
         }
     }
@@ -167,7 +410,7 @@ struct QMSMessageRow: View {
     /// Short single-line plain messages keep the time inline, like the
     /// default ExyteChat layout.
     private func isCompact(_ nodes: [UITopicType]) -> Bool {
-        guard message.text.count <= 24, !message.text.contains("\n") else { return false }
+        guard attachments.isEmpty, message.text.count <= 24, !message.text.contains("\n") else { return false }
         return nodes.allSatisfy { node in
             if case .text = node { return true }
             return false
@@ -228,8 +471,11 @@ struct QMSMessageRow: View {
     ///    entities, so escaped tags would otherwise surface as raw text);
     /// 2. lowercase known BB tag names — the pipeline's second pass matches
     ///    tag names case-sensitively, so `[HIDE]` must become `[hide]`;
-    /// 3. rewrite attachment tags into `[url]` download links.
-    private static func preprocessed(_ text: String) -> String {
+    /// 3. extract `[img]` tags into URLs — they are rendered as thumbnail
+    ///    previews instead of unconstrained inline images that overflow
+    ///    the chat bubble;
+    /// 4. rewrite attachment tags into `[url]` download links.
+    private static func preprocessed(_ text: String) -> (text: String, imageUrls: [URL]) {
         let unescaped = text
             .replacingOccurrences(of: "&#91;", with: "[")
             .replacingOccurrences(of: "&#93;", with: "]")
@@ -238,9 +484,41 @@ struct QMSMessageRow: View {
             .replacingOccurrences(of: "\\[", with: "[")
             .replacingOccurrences(of: "\\]", with: "]")
         let normalized = lowercasingKnownTags(unescaped)
+
+        var imageUrls: [URL] = []
+        let withoutImages = replacing(
+            pattern: #"\[img(?:=[^\]]*)?\]([^[]+?)\[/img\]"#,
+            in: normalized
+        ) { match, original in
+            let ns = original as NSString
+            let raw = ns.substring(with: match.range(at: 1))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "&amp;", with: "&")
+            let encoded = raw.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? raw
+            if let url = URL(string: raw) ?? URL(string: encoded) {
+                imageUrls.append(url)
+            }
+            return ""
+        }
+
+        // Some clients embed images as raw HTML instead of BB tags.
+        let withoutHtmlImages = replacing(
+            pattern: #"<img[^>]*src\s*=\s*["']([^"']+)["'][^>]*>"#,
+            in: withoutImages
+        ) { match, original in
+            let ns = original as NSString
+            let raw = ns.substring(with: match.range(at: 1))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "&amp;", with: "&")
+            if let url = URL(string: raw) ?? URL(string: raw.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "") {
+                imageUrls.append(url)
+            }
+            return ""
+        }
+
         let withServerTags = replacing(
             pattern: #"\[attachment=([^,\]]+),(\d+)\]"#,
-            in: normalized
+            in: withoutHtmlImages
         ) { match, original in
             let ns = original as NSString
             return urlTag(
@@ -248,7 +526,7 @@ struct QMSMessageRow: View {
                 name: ns.substring(with: match.range(at: 1))
             )
         }
-        return replacing(
+        let withAttachmentLinks = replacing(
             pattern: #"\[attachment="?(\d+):([^"\]]+)"?\]"#,
             in: withServerTags
         ) { match, original in
@@ -258,6 +536,7 @@ struct QMSMessageRow: View {
                 name: ns.substring(with: match.range(at: 2))
             )
         }
+        return (withAttachmentLinks, imageUrls)
     }
 
     /// Lowercases tag names the BB parser knows (`[HIDE]` → `[hide]`),

@@ -528,6 +528,7 @@ let project = Project(
                     .Internal.AnalyticsClient,
                     .Internal.BBBuilder,
                     .Internal.BBPanelFeature,
+                    .Internal.GalleryFeature,
                     .Internal.Models,
                     .Internal.NotificationsClient,
                     .Internal.PersistenceKeys,

@@ -235,7 +235,11 @@ public struct QMSFeature: Reducer, Sendable {
                 
             case .internal(.messageSendSucceeded):
                 state.upload.files = []
-                return .none
+                // Re-pull the chat right away: the server copy of the sent
+                // message arrives with its attachments, so image previews show
+                // up without waiting for the next scene-active/notification
+                // reload (chatLoaded also resets isSending).
+                return .send(.internal(.loadChat))
                 
             case let .internal(.messageSendError(error)):
                 state.isSending = false
@@ -385,7 +389,15 @@ public struct QMSFeature: Reducer, Sendable {
                 user: user,
                 status: .none,
                 createdAt: remoteMessage.date,
-                text: remoteMessage.processedText
+                text: remoteMessage.text,
+                // Carry image URLs on the message value itself so previews do
+                // not depend on when the row's dictionary closure was built —
+                // the list row and the long-press menu always agree.
+                attachments: remoteMessage.attachments.compactMap { attachment -> ExyteChat.Attachment? in
+                    guard attachment.type == .image else { return nil }
+                    let url = attachment.metadata?.url ?? QMSScreen.dlURL(for: attachment)
+                    return ExyteChat.Attachment(id: String(attachment.id), url: url, type: .image)
+                }
             )
         }
         

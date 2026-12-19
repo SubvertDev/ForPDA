@@ -12,6 +12,8 @@ import SFSafeSymbols
 import ExyteChat
 import UploadBoxFeature
 import BBPanelFeature
+import GalleryFeature
+import Models
 
 @ViewAction(for: QMSFeature.self)
 public struct QMSScreen: View {
@@ -27,11 +29,46 @@ public struct QMSScreen: View {
     public init(store: StoreOf<QMSFeature>) {
         self.store = store
     }
+
+    // MARK: - Fullscreen attachment presentation
+    
+    @State private var galleryModel: GalleryModel?
+    @State private var fullscreenFile: FullscreenFile?
+    
+    private struct FullscreenFile: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+    
+    /// Reference box for the attachments dictionary. ExyteChat's table
+    /// coordinator keeps the `messageBuilder` closure from the first view
+    /// evaluation forever, so a captured dictionary value would go stale for
+    /// messages sent later — the closure reads this box instead, which body
+    /// refreshes on every store change.
+    private final class AttachmentsIndex {
+        var byId: [String: [Models.Attachment]] = [:]
+        
+        @discardableResult
+        func update(_ newValue: [String: [Models.Attachment]]) -> [String: [Models.Attachment]] {
+            byId = newValue
+            return newValue
+        }
+    }
+    
+    @State private var attachmentsIndex = AttachmentsIndex()
     
     // MARK: - Body
     
     public var body: some View {
         WithPerceptionTracking {
+            let _ = attachmentsIndex.update(
+                (store.chat?.messages ?? []).reduce(
+                    into: [String: [Models.Attachment]]()
+                ) { result, message in
+                    result[String(message.id)] = message.attachments
+                }
+            )
+
             ZStack {
                 backgroundColors.primary
                     .ignoresSafeArea()
@@ -44,7 +81,16 @@ public struct QMSScreen: View {
                                 message: message,
                                 positionInGroup: positionInGroup,
                                 positionInMessagesSection: positionInMessagesSection,
-                                onUrlTap: { url in send(.urlTapped(url)) }
+                                attachments: attachmentsIndex.byId[message.id] ?? [],
+                                onUrlTap: { url in send(.urlTapped(url)) },
+                                onImageTap: { model in
+                                    galleryModel = model
+                                },
+                                onFileTap: { attachment in
+                                    fullscreenFile = FullscreenFile(
+                                        url: attachment.metadata?.url ?? Self.dlURL(for: attachment)
+                                    )
+                                }
                             )
                         },
                         inputViewBuilder: { text, _, _, inputViewStyle, inputViewActionClosure, _ in
@@ -114,9 +160,23 @@ public struct QMSScreen: View {
             .onAppear {
                 send(.onAppear)
             }
+            .fullScreenCover(item: $galleryModel) { model in
+                TabViewGallery(model: model)
+            }
+            .fullScreenCover(item: $fullscreenFile) { file in
+                QuickLookPreview(url: file.url)
+            }
         }
     }
     
+    /// Legacy download link for attachments that carry no direct URL
+    /// (same format the forum uses for file attachments).
+    static func dlURL(for attachment: Models.Attachment) -> URL {
+        let base = "https://4pda.to/forum/dl/post/\(attachment.id)/\(attachment.name)"
+        let encoded = base.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? base
+        return URL(string: encoded) ?? URL(string: "https://4pda.to")!
+    }
+
     private func InputView(text: Binding<String>) -> some View {
         VStack(spacing: 8) {
             if store.showBBPanel {
