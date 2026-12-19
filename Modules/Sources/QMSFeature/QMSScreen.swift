@@ -76,29 +76,48 @@ public struct QMSScreen: View {
                 if store.chat != nil {
                     ChatView(
                         messages: store.messages,
-                        messageBuilder: { message, positionInGroup, positionInMessagesSection, _, _, _, _ in
-                            QMSMessageRow(
-                                message: message,
-                                positionInGroup: positionInGroup,
-                                positionInMessagesSection: positionInMessagesSection,
-                                attachments: attachmentsIndex.byId[message.id] ?? [],
-                                onUrlTap: { url in send(.urlTapped(url)) },
-                                onImageTap: { model in
-                                    galleryModel = model
-                                },
-                                onFileTap: { attachment in
-                                    fullscreenFile = FullscreenFile(
-                                        url: attachment.metadata?.url ?? Self.dlURL(for: attachment)
-                                    )
-                                }
-                            )
+                        messageBuilder: { message, positionInGroup, positionInMessagesSection, _, onShowContextMenu, _, _ in
+                            let messageId = Int(message.id)
+                            return WithPerceptionTracking {
+                                let isSelecting = store.isSelectingMessages && messageId != nil
+                                let isSelected = messageId.map { store.selectedMessageIds.contains($0) } ?? false
+                                QMSMessageRow(
+                                    message: message,
+                                    positionInGroup: positionInGroup,
+                                    positionInMessagesSection: positionInMessagesSection,
+                                    attachments: attachmentsIndex.byId[message.id] ?? [],
+                                    isSelecting: isSelecting,
+                                    isSelected: isSelected,
+                                    isInteractionDisabled: store.isDeletingMessage,
+                                    onToggleSelection: {
+                                        guard let messageId else { return }
+                                        send(.toggleMessageSelection(messageId))
+                                    },
+                                    onShowContextMenu: onShowContextMenu,
+                                    onUrlTap: { url in send(.urlTapped(url)) },
+                                    onImageTap: { model in
+                                        galleryModel = model
+                                    },
+                                    onFileTap: { attachment in
+                                        fullscreenFile = FullscreenFile(
+                                            url: attachment.metadata?.url ?? Self.dlURL(for: attachment)
+                                        )
+                                    }
+                                )
+                                .animation(.easeInOut(duration: 0.18), value: isSelecting)
+                                .animation(.easeInOut(duration: 0.15), value: isSelected)
+                            }
                         },
                         inputViewBuilder: { text, _, _, inputViewStyle, inputViewActionClosure, _ in
                             WithPerceptionTracking {
                                 Group {
                                     switch inputViewStyle {
                                     case .message:
-                                        InputView(text: text)
+                                        if store.isSelectingMessages {
+                                            SelectionBarView()
+                                        } else {
+                                            InputView(text: text)
+                                        }
                                     case .signature:
                                         EmptyView()
                                     }
@@ -106,9 +125,7 @@ public struct QMSScreen: View {
                             }
                         },
                         messageMenuAction: { (action: ChatAction, _, message) in
-                            if case .copy = action {
-                                UIPasteboard.general.string = message.text
-                            }
+                            handleMessageMenuAction(action, message: message)
                         },
                         localization: ChatLocalization(
                             inputPlaceholder: String(localized: "Type a message..."),
@@ -123,6 +140,9 @@ public struct QMSScreen: View {
                             // send(.sendMessageButtonTapped(message))
                         }
                     )
+                    // The row presents the menu itself on long press so the
+                    // gesture can be inert while selecting messages.
+                    .showMessageMenuOnLongPress(false)
                     .keyboardDismissMode(.interactive)
                     .enableLoadMore { _ in
                         await send(.loadMoreTriggered)
@@ -154,9 +174,33 @@ public struct QMSScreen: View {
                         .frame(width: 24, height: 24)
                 }
             }
-            .navigationTitle(store.title)
+            .navigationTitle(navigationTitleText)
             ._toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                toolbarContent
+            }
             .alert($store.scope(\.$alert, action: \.alert))
+            .confirmationDialog(
+                deleteConfirmationTitle,
+                isPresented: $store.isDeleteMessageConfirmationPresented,
+                titleVisibility: .visible
+            ) {
+                if store.pendingDeleteCanDeleteForAll {
+                    Button(
+                        String(localized: "qms.delete.message.forAll", bundle: .module),
+                        role: .destructive
+                    ) {
+                        send(.deleteMessageConfirmed(forAll: true))
+                    }
+                }
+                Button(
+                    String(localized: "qms.delete.message.forMe", bundle: .module),
+                    role: .destructive
+                ) {
+                    send(.deleteMessageConfirmed(forAll: false))
+                }
+                Button(String(localized: "Cancel", bundle: .module), role: .cancel) {}
+            }
             .onAppear {
                 send(.onAppear)
             }
@@ -169,6 +213,65 @@ public struct QMSScreen: View {
         }
     }
     
+    private var navigationTitleText: String {
+        guard store.isSelectingMessages else {
+            return store.title
+        }
+        let count = store.selectedMessageIds.count
+        guard count > 0 else {
+            return String(localized: "qms.selection.title.empty", bundle: .module)
+        }
+        return String(localized: "qms.selection.title.count \(count)", bundle: .module)
+    }
+    
+    private var deleteConfirmationTitle: Text {
+        let count = store.pendingDeleteMessageIds.count
+        if count > 1 {
+            return Text(String(localized: "qms.delete.messages.title \(count)", bundle: .module))
+        }
+        return Text("qms.delete.message.title", bundle: .module)
+    }
+    
+    private var shouldShowSelectionToolbarItem: Bool {
+        store.isSelectingMessages || (store.chat != nil && !store.selectableMessageIds.isEmpty)
+    }
+    
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if shouldShowSelectionToolbarItem {
+            ToolbarItem(placement: .topBarTrailing) {
+                WithPerceptionTracking {
+                    if store.isSelectingMessages {
+                        Button {
+                            send(.cancelSelectionButtonTapped)
+                        } label: {
+                            Text("Cancel", bundle: .module)
+                        }
+                        .disabled(store.isDeletingMessage)
+                    } else {
+                        Button {
+                            dismissKeyboard()
+                            send(.selectMessagesButtonTapped)
+                        } label: {
+                            Image(systemSymbol: .checkmarkCircle)
+                        }
+                        .disabled(store.isDeletingMessage || store.isSending)
+                        .accessibilityLabel(Text("qms.message.select", bundle: .module))
+                    }
+                }
+            }
+        }
+    }
+    
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+    
     /// Legacy download link for attachments that carry no direct URL
     /// (same format the forum uses for file attachments).
     static func dlURL(for attachment: Models.Attachment) -> URL {
@@ -177,6 +280,92 @@ public struct QMSScreen: View {
         return URL(string: encoded) ?? URL(string: "https://4pda.to")!
     }
 
+    private var canDeleteSelectedMessages: Bool {
+        !store.selectedMessageIds.isEmpty && !store.isDeletingMessage
+    }
+    
+    private var selectionDeleteButtonTitle: String {
+        let count = store.selectedMessageIds.count
+        guard count > 0 else {
+            return String(localized: "qms.message.delete", bundle: .module)
+        }
+        return String(localized: "qms.selection.delete.count \(count)", bundle: .module)
+    }
+    
+    private func SelectionBarView() -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            
+            HStack(spacing: 12) {
+                Button {
+                    send(.toggleSelectAllMessagesButtonTapped)
+                } label: {
+                    Text(
+                        store.areAllMessagesSelected
+                            ? LocalizedStringKey("qms.selection.deselectAll")
+                            : LocalizedStringKey("qms.selection.selectAll"),
+                        bundle: .module
+                    )
+                    .font(.body)
+                    .foregroundStyle(
+                        store.isDeletingMessage ? Color(.systemGray) : tintColor
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(store.isDeletingMessage || store.selectableMessageIds.isEmpty)
+                
+                Spacer(minLength: 8)
+                
+                Button(role: .destructive) {
+                    send(.deleteSelectedMessagesButtonTapped)
+                } label: {
+                    HStack(spacing: 6) {
+                        if store.isDeletingMessage {
+                            ProgressView()
+                                .progressViewStyle(.circular)
+                        } else {
+                            Image(systemSymbol: .trash)
+                        }
+                        Text(selectionDeleteButtonTitle)
+                            .fontWeight(.semibold)
+                    }
+                    .font(.body)
+                    .foregroundStyle(
+                        canDeleteSelectedMessages ? Color(.red) : Color(.systemGray)
+                    )
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canDeleteSelectedMessages)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(backgroundColors.primary)
+        }
+        .animation(.default, value: store.isDeletingMessage)
+    }
+    
+    private func handleMessageMenuAction(_ action: ChatAction, message: ExyteChat.Message) {
+        switch action {
+        case .copy:
+            UIPasteboard.general.string = message.text
+        case .select:
+            guard let messageId = Int(message.id) else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            dismissKeyboard()
+            send(.selectMessageFromMenu(messageId: messageId))
+        case .delete:
+            guard let messageId = Int(message.id) else { return }
+            send(.deleteMessageTapped(
+                messageId: messageId,
+                isOwnMessage: message.user.isCurrentUser
+            ))
+        }
+    }
+    
     private func InputView(text: Binding<String>) -> some View {
         VStack(spacing: 8) {
             if store.showBBPanel {

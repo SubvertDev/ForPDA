@@ -14,6 +14,7 @@ import NukeUI
 import SkeletonUI
 import SFSafeSymbols
 import GalleryFeature
+import UIKit
 
 /// Chat row rendered through QMS's custom `messageBuilder`.
 ///
@@ -25,11 +26,17 @@ import GalleryFeature
 struct QMSMessageRow: View {
 
     @Environment(\.chatTheme) private var theme
+    @Environment(\.tintColor) private var tintColor
 
     let message: Message
     let positionInGroup: PositionInUserGroup
     let positionInMessagesSection: PositionInMessagesSection
     let attachments: [Models.Attachment]
+    let isSelecting: Bool
+    let isSelected: Bool
+    let isInteractionDisabled: Bool
+    let onToggleSelection: () -> Void
+    let onShowContextMenu: () -> Void
     let onUrlTap: (URL) -> Void
     let onImageTap: (GalleryModel) -> Void
     let onFileTap: (Models.Attachment) -> Void
@@ -53,6 +60,14 @@ struct QMSMessageRow: View {
     // MARK: - Body
 
     var body: some View {
+        if isSelecting {
+            selectionRow
+        } else {
+            messageRow
+        }
+    }
+
+    private var messageRow: some View {
         HStack(alignment: .bottom, spacing: 0) {
             if !isMine {
                 avatar
@@ -68,6 +83,47 @@ struct QMSMessageRow: View {
         .padding(.trailing, isMine ? Metrics.sameSidePadding : 0)
         .padding(isMine ? .leading : .trailing, Metrics.oppositeSidePadding)
         .frame(maxWidth: .infinity, alignment: isMine ? .trailing : .leading)
+        // ExyteChat's built-in row long-press is disabled for this chat
+        // (showMessageMenuOnLongPress(false)); present the menu here.
+        // The empty tap works around the iOS 17 scroll/drag bug.
+        .simultaneousGesture(
+            TapGesture().onEnded {}
+        )
+        .onLongPressGesture {
+            guard !isInteractionDisabled else { return }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onShowContextMenu()
+        }
+    }
+
+    /// Selection mode: checkmark/circle indicator, tinted highlight and
+    /// tap-to-toggle; the row content itself stops reacting to touches.
+    private var selectionRow: some View {
+        HStack(alignment: .center, spacing: 0) {
+            selectionIndicator
+                .padding(.leading, Metrics.screenEdge)
+                .padding(.trailing, 4)
+
+            messageRow
+                .allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isSelected ? tintColor.opacity(0.12) : Color.clear)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !isInteractionDisabled else { return }
+            UISelectionFeedbackGenerator().selectionChanged()
+            onToggleSelection()
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private var selectionIndicator: some View {
+        Image(systemSymbol: isSelected ? .checkmarkCircleFill : .circle)
+            .font(.system(size: 22))
+            .foregroundStyle(isSelected ? tintColor : Color(.systemGray))
+            .frame(width: 22, height: 22)
     }
 
     private var topPadding: CGFloat {

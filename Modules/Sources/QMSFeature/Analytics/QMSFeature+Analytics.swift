@@ -19,7 +19,16 @@ extension QMSFeature {
         var body: some Reducer<State, Action> {
             Reduce<State, Action> { _, action in
                 switch action {
-                case .view(.onAppear), .view(.paperclipButtonTapped), .view(.bbButtonTapped), .internal, .delegate, .binding, .alert, .upload, .bbPanel:
+                case .view(.onAppear), .view(.paperclipButtonTapped), .view(.bbButtonTapped),
+                     .view(.selectMessagesButtonTapped),
+                     .view(.selectMessageFromMenu(messageId: _)),
+                     .view(.toggleMessageSelection(_)),
+                     .view(.toggleSelectAllMessagesButtonTapped),
+                     .view(.cancelSelectionButtonTapped),
+                     .view(.deleteSelectedMessagesButtonTapped),
+                     .view(.deleteMessageTapped(messageId: _, isOwnMessage: _)),
+                     .view(.deleteMessageConfirmed(forAll: _)),
+                     .internal, .delegate, .binding, .alert, .upload, .bbPanel:
                     break
                     
                 case let .view(.sendMessageButtonTapped(draft)):
