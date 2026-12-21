@@ -156,6 +156,16 @@ public struct QMSScreen: View {
                         send(.urlTapped(url))
                         return .handled
                     }))
+                    // Parse every loaded message into the row render cache
+                    // in small slices right after the list arrives, so
+                    // scrolling hits warm entries instead of paying the BB
+                    // pipeline per newly visible row. Restarts when older
+                    // pages are prepended (message count changes).
+                    .task(id: store.messages.count) {
+                        await QMSMessageRow.warmBuildCache(
+                            texts: store.messages.map(\.text)
+                        )
+                    }
                 } else {
                     PDALoader()
                         .frame(width: 24, height: 24)

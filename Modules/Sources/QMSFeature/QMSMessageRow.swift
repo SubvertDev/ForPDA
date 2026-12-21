@@ -11,7 +11,6 @@ import SharedUI
 import TopicBuilder
 import Models
 import NukeUI
-import SkeletonUI
 import SFSafeSymbols
 import GalleryFeature
 import UIKit
@@ -158,13 +157,13 @@ struct QMSMessageRow: View {
     @ViewBuilder
     private var avatarContent: some View {
         if let url = message.user.avatarURL {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
+            // Nuke instead of AsyncImage: shared app cache with the
+            // preview thumbnails, off-main decode, and the load is
+            // cancelled when the row scrolls off screen.
+            LazyImage(url: url) { state in
+                if let image = state.image {
                     image.resizable().scaledToFit()
-                case .failure, .empty:
-                    avatarPlaceholder
-                @unknown default:
+                } else {
                     avatarPlaceholder
                 }
             }
@@ -185,24 +184,106 @@ struct QMSMessageRow: View {
 
     // MARK: - Bubble
 
-    private var processed: (text: String, imageUrls: [URL]) {
-        Self.preprocessed(message.text)
-    }
-
     private struct BuiltContent {
         let nodes: [UITopicType]
-        let imageUrls: [URL]
+        /// `[img]`/HTML urls lifted out of the raw text by preprocessing.
+        let textImageUrls: [URL]
+        /// Remote-image urls extracted from the built nodes.
+        let nodeImageUrls: [URL]
+        /// Single text node without embedded attachments — safe to render
+        /// with lightweight SwiftUI `Text` instead of RichText's UITextView.
+        let swiftText: AttributedString?
     }
 
+    // Preprocessing (string unescaping, tag lowercasing, three regex
+    // passes) plus a full TopicNodeBuilder run is far too expensive to
+    // repeat on every body evaluation: list cells re-evaluate on scroll
+    // reuse, image phase changes and store updates, so scrolling paid
+    // the full pipeline cost twice per row per frame (nodes + preview
+    // urls). Memoize per raw message text; body runs on the main
+    // thread. `nonisolated(unsafe)` because the project compiles in
+    // Swift 6 mode — all access happens from the main actor.
+    nonisolated(unsafe) private static var buildCache: [String: BuiltContent] = [:]
+    /// Insertion order of `buildCache` keys. Evicting one oldest entry per
+    /// insert replaces the old flush-the-whole-cache-at-400 behaviour, which
+    /// re-parsed every visible row at once mid-scroll.
+    nonisolated(unsafe) private static var buildCacheOrder: [String] = []
+    private static let buildCacheLimit = 400
+
     private var builtContent: BuiltContent {
+        if let cached = Self.buildCache[message.text] {
+            return cached
+        }
+        let content = Self.buildContent(for: message.text)
+        Self.store(content, for: message.text)
+        return content
+    }
+
+    /// Pure builder shared by the row (cache miss while scrolling) and the
+    /// pre-warmer; both callers run on the main actor.
+    private static func buildContent(for text: String) -> BuiltContent {
+        let processed = preprocessed(text)
         var urls: [URL] = []
         let built = TopicNodeBuilder(text: processed.text, attachments: []).build()
         let nodes = built.compactMap { extractRemoteImages(from: $0, urls: &urls) }
-        return BuiltContent(nodes: nodes, imageUrls: urls)
+        var swiftText: AttributedString?
+        if nodes.count == 1, case let .text(attributed) = nodes[0], !containsAttachment(attributed) {
+            swiftText = attributed
+        }
+        return BuiltContent(
+            nodes: nodes,
+            textImageUrls: processed.imageUrls,
+            nodeImageUrls: urls,
+            swiftText: swiftText
+        )
+    }
+
+    private static func store(_ content: BuiltContent, for text: String) {
+        guard buildCache[text] == nil else { return }
+        buildCache[text] = content
+        buildCacheOrder.append(text)
+        while buildCacheOrder.count > buildCacheLimit {
+            buildCache.removeValue(forKey: buildCacheOrder.removeFirst())
+        }
+    }
+
+    /// Fills the render cache in small time-budgeted slices as soon as the
+    /// message list arrives (and when older pages load), so scrolling hits
+    /// warm entries instead of paying the BB pipeline per newly visible
+    /// row. Main-actor only; yields between slices to keep rendering smooth.
+    @MainActor
+    static func warmBuildCache(texts: [String]) async {
+        var index = 0
+        while index < texts.count {
+            if Task.isCancelled { return }
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(6))
+            while index < texts.count, ContinuousClock.now < deadline {
+                let text = texts[index]
+                index += 1
+                if buildCache[text] != nil { continue }
+                store(buildContent(for: text), for: text)
+            }
+            await Task.yield()
+        }
     }
 
     private var forumNodes: [UITopicType] {
         builtContent.nodes
+    }
+
+    /// Smiles (and any other inline images) are NSTextAttachments, which
+    /// SwiftUI's Text cannot draw — those messages must keep the RichText
+    /// (UITextView) path. Runs once per message, on a cache miss.
+    private static func containsAttachment(_ attributed: AttributedString) -> Bool {
+        let ns = NSAttributedString(attributed)
+        var found = false
+        ns.enumerateAttribute(.attachment, in: NSRange(location: 0, length: ns.length)) { value, _, stop in
+            if value != nil {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
     }
 
     /// One previewable image: the thumbnail shown in the grid plus the
@@ -233,10 +314,10 @@ struct QMSMessageRow: View {
         for attachment in message.attachments where attachment.type == .image {
             add(attachment.thumbnail, id: Int(attachment.id))
         }
-        for url in processed.imageUrls {
+        for url in builtContent.textImageUrls {
             add(url, id: nil)
         }
-        for url in builtContent.imageUrls {
+        for url in builtContent.nodeImageUrls {
             add(url, id: nil)
         }
         return result
@@ -250,7 +331,7 @@ struct QMSMessageRow: View {
     /// tags become `AsyncTextAttachment`s sized for a full-width forum post,
     /// which overflow a narrow chat bubble — and collects their URLs for the
     /// thumbnail grid. Local attachments (smiles, snapback icons) stay.
-    private func extractRemoteImages(from node: UITopicType, urls: inout [URL]) -> UITopicType? {
+    private static func extractRemoteImages(from node: UITopicType, urls: inout [URL]) -> UITopicType? {
         switch node {
         case .image(let url):
             urls.append(url)
@@ -422,7 +503,18 @@ struct QMSMessageRow: View {
     }
 
     private func attachmentThumbnail(_ url: URL) -> some View {
-        return LazyImage(url: url) { state in
+        // Decode at cell size: text `[img]` URLs point at full-resolution
+        // photos, and decoding those for a 64-point cell wastes CPU/memory
+        // and evicts other decoded images from the shared Nuke cache.
+        // `upscale` stays off, so small server thumbnails pass through.
+        var request = ImageRequest(url: url)
+        request.processors = [
+            ImageProcessors.Resize(
+                size: CGSize(width: PreviewMetrics.thumbSize, height: PreviewMetrics.thumbSize),
+                contentMode: .aspectFill
+            )
+        ]
+        return LazyImage(request: request) { state in
             Group {
                 if let image = state.image {
                     image.resizable().scaledToFill()
@@ -430,7 +522,6 @@ struct QMSMessageRow: View {
                     Color(.Background.quaternary)
                 }
             }
-            .skeleton(with: state.isLoading, shape: .rectangle)
         }
         // Explicit fixed size: layout cannot grow beyond the compact cell
         // no matter what the image reports as its intrinsic size.
@@ -466,22 +557,34 @@ struct QMSMessageRow: View {
         .onTapGesture { onFileTap(attachment) }
     }
 
+    @ViewBuilder
     private func content(_ nodes: [UITopicType]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(nodes, id: \.self) { node in
-                TopicView(
-                    type: node,
-                    nestLevel: 1,
-                    attachments: [],
-                    userSession: nil,
-                    onUrlTap: onUrlTap,
-                    onImageTap: { url in onImageTap(galleryModel(for: url)) }
-                )
-                // Keep any drawing (inline images, attachments) inside the
-                // bubble width — scaledToFill content must not bleed over
-                // neighbouring messages.
+        // Fast path: a single text node without embedded attachments renders
+        // as one SwiftUI Text. The forum path wraps every node in RichText's
+        // UITextView, and hosting a UIKit text view per row (TextKit layout
+        // on every cell reuse) is what makes scrolling visibly heavier.
+        if let plain = builtContent.swiftText {
+            Text(plain)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .clipped()
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(nodes, id: \.self) { node in
+                    TopicView(
+                        type: node,
+                        nestLevel: 1,
+                        attachments: [],
+                        userSession: nil,
+                        onUrlTap: onUrlTap,
+                        onImageTap: { url in onImageTap(galleryModel(for: url)) }
+                    )
+                    // Keep any drawing (inline images, attachments) inside the
+                    // bubble width — scaledToFill content must not bleed over
+                    // neighbouring messages.
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                }
             }
         }
     }

@@ -486,9 +486,19 @@ public struct QMSFeature: Reducer, Sendable {
                     var mergedChat = chat
                     mergedChat.messages = mergeResult.messages
                     
+                    // Statuses are derived from unreadCount, and an older
+                    // page re-fetches it — the server may have already
+                    // cleared unread since the last full load, which would
+                    // flip statuses of rendered rows (forcing a re-measure)
+                    // exactly while the user scrolls up. Older-page merges
+                    // reuse the stored value instead.
+                    let unreadCount = loadKind == .older
+                        ? state.chat?.unreadCount ?? chat.unreadCount
+                        : chat.unreadCount
                     state.messages = makeLocalMessages(
                         from: mergeResult.messages,
                         chat: mergedChat,
+                        unreadCount: unreadCount,
                         currentUserId: state.userSession!.userId
                     )
                     state.chat = mergedChat
@@ -607,7 +617,11 @@ public struct QMSFeature: Reducer, Sendable {
         }
         
         var messagesById = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
-        for message in incoming {
+        // Prefer the copies already rendered: an older page re-sending a
+        // boundary message must not regress its attachments or text, or the
+        // row would be reconfigured — and re-measured — in the middle of a
+        // scroll, which the list shows as a jump. New ids are still added.
+        for message in incoming where messagesById[message.id] == nil {
             messagesById[message.id] = message
         }
         
@@ -624,6 +638,7 @@ public struct QMSFeature: Reducer, Sendable {
     private func makeLocalMessages(
         from remoteMessages: [QMSMessage],
         chat: QMSChat,
+        unreadCount: Int,
         currentUserId: Int
     ) -> [Message] {
         var localMessages = remoteMessages.map { remoteMessage in
@@ -664,7 +679,7 @@ public struct QMSFeature: Reducer, Sendable {
             localMessages[index].status = .read
         }
         
-        for index in localMessages.indices.suffix(chat.unreadCount) {
+        for index in localMessages.indices.suffix(unreadCount) {
             guard localMessages[index].user.isCurrentUser else { continue }
             localMessages[index].status = .sent
         }
