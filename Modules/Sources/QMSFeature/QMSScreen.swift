@@ -162,6 +162,7 @@ public struct QMSScreen: View {
                 }
             }
             .navigationBarBackButtonHidden(true)
+            .background(SwipeBackRestorer())
             .navigationTitle(navigationTitleText)
             ._toolbarTitleDisplayMode(.inline)
             .toolbar {

@@ -107,6 +107,7 @@ public struct QMSListScreen: View {
             }
             .animation(.default, value: store.viewState)
             .navigationBarBackButtonHidden(true)
+            .background(SwipeBackRestorer())
             .navigationTitle("QMS")
             ._toolbarTitleDisplayMode(.inline)
             .toolbar {
