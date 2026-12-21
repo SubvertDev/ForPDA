@@ -49,6 +49,22 @@
         }
       }
     },
+    "qms.back" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Назад"
+          }
+        }
+      }
+    },
     "qms.bbpanel" : {
       "localizations" : {
         "en" : {

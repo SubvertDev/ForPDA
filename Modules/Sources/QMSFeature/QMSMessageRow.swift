@@ -445,7 +445,7 @@ struct QMSMessageRow: View {
         HStack(spacing: 8) {
             Image(systemSymbol: .docFill)
                 .font(.title3)
-                .foregroundStyle(Color(.Theme.primary))
+                .foregroundStyle(tintColor)
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(attachment.name)

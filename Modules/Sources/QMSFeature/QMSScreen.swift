@@ -23,6 +23,7 @@ public struct QMSScreen: View {
     @Perception.Bindable public var store: StoreOf<QMSFeature>
     @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
+    @Environment(\.dismiss) private var dismiss
     
     // MARK: - Init
     
@@ -34,6 +35,7 @@ public struct QMSScreen: View {
     
     @State private var galleryModel: GalleryModel?
     @State private var fullscreenFile: FullscreenFile?
+    @State private var isInputFocused = false
     
     private struct FullscreenFile: Identifiable {
         let id = UUID()
@@ -149,22 +151,7 @@ public struct QMSScreen: View {
                     }
                     .linkPreviewsDisabled()
                     .setAvailableInputs([.text])
-                    .chatTheme(
-                        ChatTheme(
-                            colors: ChatTheme
-                                .Colors(
-                                    mainBG: backgroundColors.primary,
-                                    messageMyBG: Color(.Background.quaternary),
-                                    messageMyText: Color(.Labels.primary),
-                                    messageMyTimeText: Color(.systemGray),
-                                    messageFriendBG: Color(.Background.quaternary),
-                                    messageFriendText: Color(.Labels.primary),
-                                    messageFriendTimeText: Color(.systemGray),
-                                    statusGray: Color(.Theme.primary),
-                                    sendButtonBackground: Color(.Theme.primary)
-                                )
-                        )
-                    )
+                    .chatTheme(qmsChatTheme)
                     .environment(\.openURL, OpenURLAction(handler: { url in
                         send(.urlTapped(url))
                         return .handled
@@ -174,6 +161,7 @@ public struct QMSScreen: View {
                         .frame(width: 24, height: 24)
                 }
             }
+            .navigationBarBackButtonHidden(true)
             .navigationTitle(navigationTitleText)
             ._toolbarTitleDisplayMode(.inline)
             .toolbar {
@@ -238,6 +226,17 @@ public struct QMSScreen: View {
     
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
+        ToolbarItem(placement: .navigationBarLeading) {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.backward")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(tintColor)
+            }
+            .accessibilityLabel(Text("qms.back", bundle: .module))
+        }
+
         if shouldShowSelectionToolbarItem {
             ToolbarItem(placement: .topBarTrailing) {
                 WithPerceptionTracking {
@@ -391,10 +390,18 @@ public struct QMSScreen: View {
                     content: text,
                     selection: $store.textRange,
                     placeholder: LocalizedStringResource("qms.textfield.placeholder", bundle: .module),
-                    maxHeight: 120
+                    maxHeight: 120,
+                    onFocusChange: { isInputFocused = $0 }
                 )
                 .padding()
                 .background(Color(.Background.quaternary), in: .rect(cornerRadius: 16))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16)
+                        .strokeBorder(
+                            isInputFocused ? tintColor : tintColor.opacity(0.5),
+                            lineWidth: 1
+                        )
+                }
                 
                 sendButton(text: text)
             }
@@ -407,6 +414,26 @@ public struct QMSScreen: View {
         .bind(text, to: $store.draftText)
     }
     
+    // Kept out of `body` so the compiler does not have to type-check the
+    // whole ChatView expression together with this nested initializer.
+    private var qmsChatTheme: ChatTheme {
+        ChatTheme(
+            colors: ChatTheme
+                .Colors(
+                    mainBG: backgroundColors.primary,
+                    messageMyBG: Color(.Background.quaternary),
+                    messageReadStatus: tintColor,
+                    messageMyText: Color(.Labels.primary),
+                    messageMyTimeText: Color(.systemGray),
+                    messageFriendBG: Color(.Background.quaternary),
+                    messageFriendText: Color(.Labels.primary),
+                    messageFriendTimeText: Color(.systemGray),
+                    statusGray: tintColor,
+                    sendButtonBackground: tintColor
+                )
+        )
+    }
+
     private var bbToggleButton: some View {
         Button {
             send(.bbButtonTapped)
@@ -417,7 +444,7 @@ public struct QMSScreen: View {
                 .overlay {
                     Image(systemSymbol: .bold)
                         .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(store.showBBPanel ? Color(.Theme.primary) : Color(.systemGray))
+                        .foregroundStyle(store.showBBPanel ? tintColor : tintColor.opacity(0.5))
                 }
         }
         .accessibilityLabel(Text("qms.bbpanel", bundle: .module))
@@ -436,7 +463,7 @@ public struct QMSScreen: View {
                     .overlay {
                         Image(systemSymbol: .paperclip)
                             .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(store.showUploadBox || hasFiles ? Color(.Theme.primary) : Color(.systemGray))
+                            .foregroundStyle(store.showUploadBox || hasFiles ? tintColor : tintColor.opacity(0.5))
                     }
                 
                 if hasFiles {
@@ -444,7 +471,7 @@ public struct QMSScreen: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Color.white)
                         .frame(minWidth: 16, minHeight: 16)
-                        .background(Capsule().fill(Color(.Theme.primary)))
+                        .background(Capsule().fill(tintColor))
                         .offset(x: 4, y: -4)
                 }
             }
@@ -459,7 +486,7 @@ public struct QMSScreen: View {
             ))
         } label: {
             Circle()
-                .tint(Color(.Theme.primary))
+                .fill(store.isSending || canSend(text: text) ? tintColor : tintColor.opacity(0.5))
                 .frame(width: 44, height: 44)
                 .overlay {
                     if store.isSending {
@@ -474,7 +501,6 @@ public struct QMSScreen: View {
                 }
         }
         .disabled(!canSend(text: text))
-        .opacity(store.isSending || canSend(text: text) ? 1 : 0.4)
     }
     
     private func canSend(text: Binding<String>) -> Bool {

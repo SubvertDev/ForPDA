@@ -187,6 +187,7 @@ public struct SelectableTextView: UIViewRepresentable {
     let placeholder: LocalizedStringResource
     let characterLimit: Int?
     let maxHeight: CGFloat?
+    let onFocusChange: ((Bool) -> Void)?
     
     static let placeholderColor = UIColor.lightGray
     
@@ -195,13 +196,15 @@ public struct SelectableTextView: UIViewRepresentable {
         selection: Binding<NSRange?> = .constant(nil),
         placeholder: LocalizedStringResource,
         characterLimit: Int? = nil,
-        maxHeight: CGFloat? = nil
+        maxHeight: CGFloat? = nil,
+        onFocusChange: ((Bool) -> Void)? = nil
     ) {
         self._content = content
         self._selection = selection
         self.placeholder = placeholder
         self.characterLimit = characterLimit
         self.maxHeight = maxHeight
+        self.onFocusChange = onFocusChange
     }
     
     public func makeUIView(context: Context) -> UITextView {
@@ -277,7 +280,8 @@ public struct SelectableTextView: UIViewRepresentable {
             content: $content,
             selection: $selection,
             characterLimit: characterLimit,
-            placeholder: placeholder
+            placeholder: placeholder,
+            onFocusChange: onFocusChange
         )
     }
     
@@ -286,17 +290,20 @@ public struct SelectableTextView: UIViewRepresentable {
         var selection: Binding<NSRange?>
         let characterLimit: Int?
         let placeholder: LocalizedStringResource
+        let onFocusChange: ((Bool) -> Void)?
         
         init(
             content: Binding<String>,
             selection: Binding<NSRange?>,
             characterLimit: Int?,
-            placeholder: LocalizedStringResource
+            placeholder: LocalizedStringResource,
+            onFocusChange: ((Bool) -> Void)?
         ) {
             self.content = content
             self.selection = selection
             self.characterLimit = characterLimit
             self.placeholder = placeholder
+            self.onFocusChange = onFocusChange
         }
         
         public func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText: String) -> Bool {
@@ -315,6 +322,7 @@ public struct SelectableTextView: UIViewRepresentable {
         }
         
         public func textViewDidBeginEditing(_ textView: UITextView) {
+            onFocusChange?(true)
             if textView.textColor == placeholderColor {
                 textView.text = nil
                 textView.textColor = UIColor.label
@@ -322,6 +330,7 @@ public struct SelectableTextView: UIViewRepresentable {
         }
         
         public func textViewDidEndEditing(_ textView: UITextView) {
+            onFocusChange?(false)
             if textView.text.isEmpty {
                 textView.text = String(localized: placeholder)
                 textView.textColor = placeholderColor
