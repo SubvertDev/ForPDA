@@ -22,11 +22,18 @@ struct PhotosPickerMedia: Transferable {
     
     private static func loadFileToTempDirectory(_ url: URL) async throws -> URL {
         try await Task.detached(priority: .utility) {
-            let fileURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("\(UUID().uuidString)")
-            
+            // Dedicated subdirectory: other code that cleans loose files in
+            // the temporary directory root must not delete pending uploads.
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("qms-upload-media", isDirectory: true)
+            try? FileManager.default.createDirectory(
+                at: directory,
+                withIntermediateDirectories: true
+            )
+            let fileURL = directory.appendingPathComponent("\(UUID().uuidString)")
+
             try FileManager.default.copyItem(at: url, to: fileURL)
-            
+
             return fileURL
         }.value
     }

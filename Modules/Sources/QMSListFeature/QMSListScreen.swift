@@ -21,6 +21,7 @@ public struct QMSListScreen: View {
     @Perception.Bindable public var store: StoreOf<QMSListFeature>
     @Environment(\.tintColor) private var tintColor
     @Environment(\.backgroundColors) private var backgroundColors
+    @Environment(\.dismiss) private var dismiss
     
     @State private var scrollScale: CGFloat = 1
     
@@ -105,9 +106,22 @@ public struct QMSListScreen: View {
 
             }
             .animation(.default, value: store.viewState)
+            .navigationBarBackButtonHidden(true)
+            .background(SwipeBackRestorer())
             .navigationTitle("QMS")
             ._toolbarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                            .fontWeight(.semibold)
+                            .foregroundStyle(tintColor)
+                    }
+                    .accessibilityLabel(Text("qms.back", bundle: .module))
+                }
+
                 ToolbarItems()
             }
             .sheet(item: $store.scope(\.$createChat, action: \.createChat)) { store in

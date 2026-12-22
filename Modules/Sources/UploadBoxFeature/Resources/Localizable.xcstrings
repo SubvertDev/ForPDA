@@ -71,6 +71,16 @@
         }
       }
     },
+    "Files will be attached to the message" : {
+      "localizations" : {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файлы будут прикреплены к сообщению"
+          }
+        }
+      }
+    },
     "Incorrect size" : {
       "localizations" : {
         "ru" : {

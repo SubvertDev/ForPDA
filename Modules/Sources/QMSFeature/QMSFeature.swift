@@ -15,6 +15,8 @@ import AnalyticsClient
 import NotificationsClient
 import TCAExtensions
 import ExyteChat
+import UploadBoxFeature
+import BBPanelFeature
 
 @Reducer
 public struct QMSFeature: Reducer, Sendable {
@@ -22,12 +24,17 @@ public struct QMSFeature: Reducer, Sendable {
     public init() {}
     
     let defaultOffset = -30
+    private let qmsChatMenuDismissDelay = Duration.milliseconds(350)
     
     // MARK: - Enums
     
     public enum LoadKind {
         case latest // initial/refresh
         case older  // pagination
+    }
+    
+    private enum CancelID: Hashable {
+        case deleteConfirmationDelay
     }
     
     // MARK: - State
@@ -43,12 +50,39 @@ public struct QMSFeature: Reducer, Sendable {
         public var chat: QMSChat?
         public var messages: [Message] = []
         
+        var isSelectingMessages = false
+        var selectedMessageIds: Set<Int> = []
+        var deletedMessageIds: Set<Int> = []
+        var pendingDeleteMessageIds: [Int] = []
+        var pendingDeleteCanDeleteForAll = false
+        var isDeleteMessageConfirmationPresented = false
+        var isDeletingMessage = false
+        
         var hasMoreOlderMessages = true
         var isLoadingMore = false
         var isSending = false
         
         var draftText = ""
         var draftSnapshot = ""
+        
+        var showUploadBox = false
+        var upload = UploadBoxFeature.State(type: .qms, isQms: true)
+        
+        var showBBPanel = false
+        var bbPanel = BBPanelFeature.State(for: .qms)
+        var textRange: NSRange? = nil
+        
+        var selectableMessageIds: Set<Int> {
+            if let chat {
+                return Set(chat.messages.map(\.id))
+            }
+            return Set(messages.compactMap { Int($0.id) })
+        }
+        
+        var areAllMessagesSelected: Bool {
+            let selectable = selectableMessageIds
+            return !selectable.isEmpty && selectable.isSubset(of: selectedMessageIds)
+        }
         
         public var title: String {
             if let chat {
@@ -76,16 +110,29 @@ public struct QMSFeature: Reducer, Sendable {
         case view(View)
         public enum View {
             case onAppear
+            case paperclipButtonTapped
+            case bbButtonTapped
             case sendMessageButtonTapped(DraftMessage)
             case loadMoreTriggered
             case urlTapped(URL)
+            case selectMessagesButtonTapped
+            case selectMessageFromMenu(messageId: Int)
+            case toggleMessageSelection(Int)
+            case toggleSelectAllMessagesButtonTapped
+            case cancelSelectionButtonTapped
+            case deleteSelectedMessagesButtonTapped
+            case deleteMessageTapped(messageId: Int, isOwnMessage: Bool)
+            case deleteMessageConfirmed(forAll: Bool)
         }
         
         case `internal`(Internal)
         public enum Internal {
             case loadChat
             case chatLoaded(Result<QMSChat, any Error>, LoadKind)
+            case messageSendSucceeded
             case messageSendError(any Error)
+            case showDeleteMessageConfirmation
+            case messagesDeleted(deletedIds: [Int], error: (any Error)?)
         }
         
         case delegate(Delegate)
@@ -93,6 +140,9 @@ public struct QMSFeature: Reducer, Sendable {
             case handleUrl(URL)
             case fullyRead(_ userId: Int)
         }
+        
+        case upload(UploadBoxFeature.Action)
+        case bbPanel(BBPanelFeature.Action)
     }
     
     // MARK: - Dependencies
@@ -107,9 +157,183 @@ public struct QMSFeature: Reducer, Sendable {
     public var body: some Reducer<State, Action> {
         BindingReducer()
         
+        Scope(\.upload, action: \.upload) {
+            UploadBoxFeature()
+        }
+        
+        Scope(\.bbPanel, action: \.bbPanel) {
+            BBPanelFeature()
+        }
+        
         Reduce<State, Action> { state, action in
             switch action {
-            case .alert, .delegate:
+            case let .upload(.delegate(.fileHasBeenTapped(serverId, name))):
+                guard let encodedName = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+                      let url = URL(string: "https://4pda.to/forum/dl/post/\(serverId)/\(encodedName)")
+                else { return .none }
+                
+                return .send(.delegate(.handleUrl(url)))
+                
+            case let .bbPanel(.delegate(.tagTapped(tag))):
+                if let nsRange = state.textRange,
+                   let range = Range(nsRange, in: state.draftText),
+                   !state.draftText.isEmpty {
+                    // If we're inserting bb code without selected range
+                    if range.isEmpty {
+                        let location = nsRange.location + tag.0.utf16.count
+                        state.draftText.insert(contentsOf: "\(tag.0)\(tag.1)", at: range.lowerBound)
+                        state.textRange = NSRange(location: location, length: 0)
+                    } else {
+                        state.draftText.insert(contentsOf: tag.1, at: range.upperBound)
+                        state.draftText.insert(contentsOf: tag.0, at: range.lowerBound)
+                        state.textRange = NSRange(
+                            location: nsRange.location + tag.0.utf16.count,
+                            length: nsRange.length
+                        )
+                    }
+                } else {
+                    state.draftText = "\(tag.0)\(tag.1)"
+                    state.textRange = NSRange(location: tag.0.utf16.count, length: 0)
+                }
+                return .none
+                
+            case .alert, .delegate, .upload, .bbPanel:
+                return .none
+                
+            case .view(.paperclipButtonTapped):
+                // Don't hide the box while files are uploading
+                guard !state.isSelectingMessages,
+                      !(state.showUploadBox && state.upload.isAnyFileUploading)
+                else { return .none }
+                
+                state.showUploadBox.toggle()
+                if state.showUploadBox {
+                    state.showBBPanel = false
+                }
+                return .none
+                
+            case .view(.selectMessagesButtonTapped):
+                guard !state.isDeletingMessage, !state.selectableMessageIds.isEmpty else { return .none }
+                state.isSelectingMessages = true
+                state.selectedMessageIds.removeAll()
+                state.pendingDeleteMessageIds = []
+                state.pendingDeleteCanDeleteForAll = false
+                state.isDeleteMessageConfirmationPresented = false
+                return .cancel(id: CancelID.deleteConfirmationDelay)
+                
+            case let .view(.selectMessageFromMenu(messageId)):
+                guard !state.isDeletingMessage,
+                      state.selectableMessageIds.contains(messageId)
+                else { return .none }
+                state.isSelectingMessages = true
+                state.selectedMessageIds = [messageId]
+                state.pendingDeleteMessageIds = []
+                state.pendingDeleteCanDeleteForAll = false
+                state.isDeleteMessageConfirmationPresented = false
+                return .cancel(id: CancelID.deleteConfirmationDelay)
+                
+            case let .view(.toggleMessageSelection(messageId)):
+                guard state.isSelectingMessages,
+                      !state.isDeletingMessage,
+                      state.selectableMessageIds.contains(messageId)
+                else { return .none }
+                if state.selectedMessageIds.contains(messageId) {
+                    state.selectedMessageIds.remove(messageId)
+                } else {
+                    state.selectedMessageIds.insert(messageId)
+                }
+                return .none
+                
+            case .view(.toggleSelectAllMessagesButtonTapped):
+                guard state.isSelectingMessages, !state.isDeletingMessage else { return .none }
+                let selectable = state.selectableMessageIds
+                guard !selectable.isEmpty else { return .none }
+                if selectable.isSubset(of: state.selectedMessageIds) {
+                    state.selectedMessageIds.removeAll()
+                } else {
+                    state.selectedMessageIds = selectable
+                }
+                return .none
+                
+            case .view(.cancelSelectionButtonTapped):
+                guard !state.isDeletingMessage else { return .none }
+                exitMessageSelection(&state)
+                return .cancel(id: CancelID.deleteConfirmationDelay)
+                
+            case .view(.deleteSelectedMessagesButtonTapped):
+                guard state.isSelectingMessages, !state.isDeletingMessage else { return .none }
+                let selection = resolvePendingDeleteSelection(
+                    selectedIds: state.selectedMessageIds,
+                    chat: state.chat,
+                    messages: state.messages,
+                    currentUserId: state.userSession?.userId
+                )
+                guard !selection.messageIds.isEmpty else {
+                    state.selectedMessageIds.removeAll()
+                    return .none
+                }
+                state.pendingDeleteMessageIds = selection.messageIds
+                state.pendingDeleteCanDeleteForAll = selection.canDeleteForAll
+                state.isDeleteMessageConfirmationPresented = true
+                return .cancel(id: CancelID.deleteConfirmationDelay)
+                
+            case let .view(.deleteMessageTapped(messageId, isOwnMessage)):
+                guard !state.isDeletingMessage else { return .none }
+                state.pendingDeleteMessageIds = [messageId]
+                state.pendingDeleteCanDeleteForAll = isOwnMessage
+                state.isDeleteMessageConfirmationPresented = false
+                return .run { send in
+                    do {
+                        try await Task.sleep(for: qmsChatMenuDismissDelay)
+                        await send(.internal(.showDeleteMessageConfirmation))
+                    } catch is CancellationError {
+                        return
+                    }
+                }
+                .cancellable(id: CancelID.deleteConfirmationDelay, cancelInFlight: true)
+                
+            case let .view(.deleteMessageConfirmed(forAll)):
+                let messageIds = state.pendingDeleteMessageIds
+                guard !messageIds.isEmpty,
+                      !state.isDeletingMessage,
+                      !forAll || state.pendingDeleteCanDeleteForAll
+                else { return .none }
+                state.pendingDeleteMessageIds = []
+                state.pendingDeleteCanDeleteForAll = false
+                state.isDeleteMessageConfirmationPresented = false
+                state.isDeletingMessage = true
+                return .merge([
+                    .cancel(id: CancelID.deleteConfirmationDelay),
+                    .run { [chatId = state.chatId] send in
+                        var deletedIds: [Int] = []
+                        var firstError: (any Error)?
+                        for messageId in messageIds {
+                            if Task.isCancelled { break }
+                            do {
+                                _ = try await qmsClient.deleteMessage(chatId, messageId, forAll)
+                                deletedIds.append(messageId)
+                            } catch is CancellationError {
+                                break
+                            } catch {
+                                if firstError == nil {
+                                    firstError = error
+                                }
+                            }
+                        }
+                        let completedIds = deletedIds
+                        let failure = firstError
+                        await send(.internal(.messagesDeleted(deletedIds: completedIds, error: failure)))
+                    }
+                ])
+                
+            case .view(.bbButtonTapped):
+                // Don't switch panels while files are uploading
+                guard !(state.showUploadBox && state.upload.isAnyFileUploading) else { return .none }
+                
+                state.showBBPanel.toggle()
+                if state.showBBPanel {
+                    state.showUploadBox = false
+                }
                 return .none
                 
             case .view(.onAppear):
@@ -130,14 +354,22 @@ public struct QMSFeature: Reducer, Sendable {
                 ])
                 
             case let .view(.sendMessageButtonTapped(draftMessage)):
-                guard !state.isSending, !draftMessage.text.isEmpty else { return .none }
+                let attachIds = state.upload.files.compactMap(\.serverId)
+                
+                guard !state.isSelectingMessages,
+                      !state.isSending,
+                      !state.upload.isAnyFileUploading,
+                      !draftMessage.text.isEmpty || !attachIds.isEmpty
+                else { return .none }
                 
                 state.draftText = ""
                 state.draftSnapshot = draftMessage.text
                 state.isSending = true
+                state.showUploadBox = false
                 
-                return .run { [chatId = state.chatId, message = draftMessage.text] send in
-                    try await qmsClient.sendMessage(chatId: chatId, message: message)
+                return .run { [chatId = state.chatId, message = draftMessage.text, attachIds] send in
+                    try await qmsClient.sendMessage(chatId: chatId, message: message, attaches: attachIds)
+                    await send(.internal(.messageSendSucceeded))
                 } catch: { error, send in
                     await send(.internal(.messageSendError(error)))
                 }
@@ -153,12 +385,58 @@ public struct QMSFeature: Reducer, Sendable {
                     await send(.internal(.chatLoaded(result, .older)))
                 }
                 
+            case .internal(.messageSendSucceeded):
+                state.upload.files = []
+                // Re-pull the chat right away: the server copy of the sent
+                // message arrives with its attachments, so image previews show
+                // up without waiting for the next scene-active/notification
+                // reload (chatLoaded also resets isSending).
+                return .send(.internal(.loadChat))
+                
             case let .internal(.messageSendError(error)):
                 state.isSending = false
                 state.draftText = state.draftSnapshot
+                state.showUploadBox = !state.upload.files.isEmpty
                 state.alert = .somethingWentWrong
                 analyticsClient.capture(error)
                 return .none
+                
+            case .internal(.showDeleteMessageConfirmation):
+                guard !state.pendingDeleteMessageIds.isEmpty,
+                      !state.isDeletingMessage,
+                      !state.isSelectingMessages
+                else { return .none }
+                state.isDeleteMessageConfirmationPresented = true
+                return .none
+                
+            case let .internal(.messagesDeleted(deletedIds, error)):
+                state.isDeletingMessage = false
+                let deletedSet = Set(deletedIds)
+                if !deletedSet.isEmpty {
+                    state.deletedMessageIds.formUnion(deletedSet)
+                    if var chat = state.chat {
+                        chat.messages.removeAll { deletedSet.contains($0.id) }
+                        state.chat = chat
+                    }
+                    let deletedStringIds = Set(deletedSet.map(String.init))
+                    state.messages.removeAll { deletedStringIds.contains($0.id) }
+                    state.selectedMessageIds.subtract(deletedSet)
+                }
+                
+                if let error {
+                    if state.isSelectingMessages,
+                       state.selectedMessageIds.isEmpty || state.selectableMessageIds.isEmpty {
+                        exitMessageSelection(&state)
+                    }
+                    state.alert = .somethingWentWrong
+                    analyticsClient.capture(error)
+                    return deletedSet.isEmpty ? .none : .send(.internal(.loadChat))
+                }
+                
+                if state.isSelectingMessages {
+                    exitMessageSelection(&state)
+                }
+                return deletedSet.isEmpty ? .none : .send(.internal(.loadChat))
                 
             case let .view(.urlTapped(url)):
                 guard url.absoluteString.contains("act=findpost"),
@@ -198,21 +476,40 @@ public struct QMSFeature: Reducer, Sendable {
                 switch result {
                 case let .success(chat):
                     let existingRemote = state.chat?.messages ?? []
+                    let incomingRemote = chat.messages.filter { !state.deletedMessageIds.contains($0.id) }
                     let mergeResult = mergeRemoteMessages(
-                        existing: existingRemote,
-                        incoming: chat.messages,
+                        existing: existingRemote.filter { !state.deletedMessageIds.contains($0.id) },
+                        incoming: incomingRemote,
                         loadKind: loadKind
                     )
                     
                     var mergedChat = chat
                     mergedChat.messages = mergeResult.messages
                     
+                    // Statuses are derived from unreadCount, and an older
+                    // page re-fetches it — the server may have already
+                    // cleared unread since the last full load, which would
+                    // flip statuses of rendered rows (forcing a re-measure)
+                    // exactly while the user scrolls up. Older-page merges
+                    // reuse the stored value instead.
+                    let unreadCount = loadKind == .older
+                        ? state.chat?.unreadCount ?? chat.unreadCount
+                        : chat.unreadCount
                     state.messages = makeLocalMessages(
                         from: mergeResult.messages,
                         chat: mergedChat,
+                        unreadCount: unreadCount,
                         currentUserId: state.userSession!.userId
                     )
                     state.chat = mergedChat
+                    
+                    if state.isSelectingMessages {
+                        let validIds = Set(mergeResult.messages.map(\.id))
+                        state.selectedMessageIds.formIntersection(validIds)
+                        if validIds.isEmpty, !state.isDeletingMessage {
+                            exitMessageSelection(&state)
+                        }
+                    }
                     
                     if mergeResult.messages.count >= chat.totalCount {
                         state.hasMoreOlderMessages = false
@@ -246,6 +543,59 @@ public struct QMSFeature: Reducer, Sendable {
     
     // MARK: - Shared Logic
     
+    private struct PendingDeleteSelection {
+        let messageIds: [Int]
+        let canDeleteForAll: Bool
+    }
+    
+    private func exitMessageSelection(_ state: inout State) {
+        state.isSelectingMessages = false
+        state.selectedMessageIds.removeAll()
+        state.pendingDeleteMessageIds = []
+        state.pendingDeleteCanDeleteForAll = false
+        state.isDeleteMessageConfirmationPresented = false
+    }
+    
+    private func resolvePendingDeleteSelection(
+        selectedIds: Set<Int>,
+        chat: QMSChat?,
+        messages: [Message],
+        currentUserId: Int?
+    ) -> PendingDeleteSelection {
+        guard !selectedIds.isEmpty else {
+            return PendingDeleteSelection(messageIds: [], canDeleteForAll: false)
+        }
+        
+        if let chat {
+            let matching = chat.messages.filter { selectedIds.contains($0.id) }
+            guard !matching.isEmpty else {
+                return PendingDeleteSelection(messageIds: [], canDeleteForAll: false)
+            }
+            let canDeleteForAll: Bool
+            if let currentUserId {
+                canDeleteForAll = matching.allSatisfy { $0.senderId == currentUserId }
+            } else {
+                canDeleteForAll = false
+            }
+            return PendingDeleteSelection(
+                messageIds: matching.map(\.id),
+                canDeleteForAll: canDeleteForAll
+            )
+        }
+        
+        let matchingLocal = messages.compactMap { message -> (id: Int, isOwn: Bool)? in
+            guard let id = Int(message.id), selectedIds.contains(id) else { return nil }
+            return (id, message.user.isCurrentUser)
+        }
+        guard !matchingLocal.isEmpty else {
+            return PendingDeleteSelection(messageIds: [], canDeleteForAll: false)
+        }
+        return PendingDeleteSelection(
+            messageIds: matchingLocal.map { $0.id },
+            canDeleteForAll: matchingLocal.allSatisfy { $0.isOwn }
+        )
+    }
+    
     private struct RemoteMergeResult {
         let messages: [QMSMessage]
         let uniqueIncomingCount: Int
@@ -267,7 +617,11 @@ public struct QMSFeature: Reducer, Sendable {
         }
         
         var messagesById = Dictionary(uniqueKeysWithValues: existing.map { ($0.id, $0) })
-        for message in incoming {
+        // Prefer the copies already rendered: an older page re-sending a
+        // boundary message must not regress its attachments or text, or the
+        // row would be reconfigured — and re-measured — in the middle of a
+        // scroll, which the list shows as a jump. New ids are still added.
+        for message in incoming where messagesById[message.id] == nil {
             messagesById[message.id] = message
         }
         
@@ -284,6 +638,7 @@ public struct QMSFeature: Reducer, Sendable {
     private func makeLocalMessages(
         from remoteMessages: [QMSMessage],
         chat: QMSChat,
+        unreadCount: Int,
         currentUserId: Int
     ) -> [Message] {
         var localMessages = remoteMessages.map { remoteMessage in
@@ -300,7 +655,22 @@ public struct QMSFeature: Reducer, Sendable {
                 user: user,
                 status: .none,
                 createdAt: remoteMessage.date,
-                text: remoteMessage.processedText
+                text: remoteMessage.text,
+                // Carry image URLs on the message value itself so previews do
+                // not depend on when the row's dictionary closure was built —
+                // the list row and the long-press menu always agree. Only
+                // metadata-backed images qualify: the legacy download link is
+                // Cloudflare-challenged and renders as black in Nuke (those
+                // attachments stay file cards instead).
+                attachments: remoteMessage.attachments.compactMap { attachment -> ExyteChat.Attachment? in
+                    guard attachment.type == .image, let metadata = attachment.metadata else { return nil }
+                    return ExyteChat.Attachment(
+                        id: String(attachment.id),
+                        thumbnail: metadata.url,
+                        full: metadata.fullUrl ?? metadata.url,
+                        type: .image
+                    )
+                }
             )
         }
         
@@ -309,7 +679,7 @@ public struct QMSFeature: Reducer, Sendable {
             localMessages[index].status = .read
         }
         
-        for index in localMessages.indices.suffix(chat.unreadCount) {
+        for index in localMessages.indices.suffix(unreadCount) {
             guard localMessages[index].user.isCurrentUser else { continue }
             localMessages[index].status = .sent
         }

@@ -63,9 +63,10 @@ public struct UploadBoxFeature: Reducer, Sendable {
         let type: UploadBoxType
         public var allowedExtensions: [String]
         public var files: [UploadBoxFile]
+        public var isQms: Bool
         
         var uploadQueue: [UploadBoxFile.FileSource] = []
-        var isAnyFileUploading = false
+        public var isAnyFileUploading = false
         
         public var filesCount: Int {
             return files.count
@@ -74,11 +75,13 @@ public struct UploadBoxFeature: Reducer, Sendable {
         public init(
             type: UploadBoxType,
             allowedExtensions: [String] = [],
-            files: [UploadBoxFile] = []
+            files: [UploadBoxFile] = [],
+            isQms: Bool = false
         ) {
             self.type = type
             self.allowedExtensions = allowedExtensions
             self.files = files
+            self.isQms = isQms
         }
     }
     
@@ -97,6 +100,9 @@ public struct UploadBoxFeature: Reducer, Sendable {
             case photosPickerPhotosSelected([UploadBoxFile.FileSource])
             case fileImporterURLsRecieved([URL])
             case fileImporterURLsRecievingFailure
+            case fileImporterDismissed
+            case presentFileImporter
+            case presentPhotosPicker
             
             case fileUploadCanceled(UUID?, UploadBoxFile.UploadErrorType)
         }
@@ -144,8 +150,15 @@ public struct UploadBoxFeature: Reducer, Sendable {
             case .destination(.presented(.confirmationDialog(.files))):
                 if isPreview {
                     return .send(.view(.fileImporterURLsRecieved([])))
-                } else {
-                    state.destination = .fileImporter
+                }
+                // Two-phase presentation: first let SwiftUI process the dialog's
+                // dismissal, then present the system picker on the next runloop
+                // hop. Swapping them in a single state change leaves SwiftUI's
+                // presentation tracking inconsistent, and the picker then fails
+                // to close after the user taps "Open".
+                state.destination = nil
+                return .run { send in
+                    await send(.view(.presentFileImporter))
                 }
                 
             case .destination(.presented(.confirmationDialog(.gallery))):
@@ -153,9 +166,18 @@ public struct UploadBoxFeature: Reducer, Sendable {
                     return .send(.view(.photosPickerPhotosSelected(
                         [.image(url: URL(string: "")!, ext: nil)]
                     )))
-                } else {
-                    state.destination = .photosPicker
                 }
+                state.destination = nil
+                return .run { send in
+                    await send(.view(.presentPhotosPicker))
+                }
+                
+            case .view(.presentFileImporter):
+                print("[UploadBox] presentFileImporter")
+                state.destination = .fileImporter
+                
+            case .view(.presentPhotosPicker):
+                state.destination = .photosPicker
                 
             case let .destination(.presented(.alert(.selectFileFromFiles(oldFileId)))):
                 if let oldFileId = oldFileId,
@@ -236,6 +258,11 @@ public struct UploadBoxFeature: Reducer, Sendable {
                 }
                 
             case let .view(.photosPickerPhotosSelected(images)):
+                // Explicitly dismiss the gallery picker (same skipped write-back
+                // issue as the file picker above).
+                if case .some(.photosPicker) = state.destination {
+                    state.destination = nil
+                }
                 if isPreview {
                     state.files.append(.mockImage)
                     return .send(.delegate(.fileHasBeenUploaded(0)))
@@ -246,6 +273,13 @@ public struct UploadBoxFeature: Reducer, Sendable {
                 }
                 
             case let .view(.fileImporterURLsRecieved(urls)):
+                print("[UploadBox] fileImporterURLsRecieved: \(urls)")
+                // Explicitly dismiss the picker: SwiftUI's binding write-back may be
+                // skipped (known SwiftUI bugs), leaving destination stuck and the
+                // system picker presented.
+                if case .some(.fileImporter) = state.destination {
+                    state.destination = nil
+                }
                 if isPreview {
                     state.files.append(.mockFile)
                     return .send(.delegate(.fileHasBeenUploaded(0)))
@@ -253,10 +287,22 @@ public struct UploadBoxFeature: Reducer, Sendable {
                 state.uploadQueue.append(contentsOf: urls.map { .file(url: $0) })
                 return .send(.internal(.startNextUpload))
                 
+            case .view(.fileImporterDismissed):
+                print("[UploadBox] fileImporterDismissed")
+                if case .some(.fileImporter) = state.destination {
+                    state.destination = nil
+                }
+                
             case .view(.fileImporterURLsRecievingFailure):
                 state.destination = .alert(.fileImportFailed)
                 
             case let .view(.fileUploadCanceled(id, reason)):
+                // Mark the file as failed so it doesn't spin forever: the upload
+                // chain has already moved on (startNextUpload is sent right after).
+                if let id, let index = state.files.firstIndex(where: { $0.id == id }) {
+                    state.files[index].isUploading = false
+                    state.files[index].uploadingError = reason
+                }
                 switch reason {
                 case .sizeTooBig:
                     state.destination = .alert(.criticalFileConfirmation(
@@ -337,28 +383,32 @@ public struct UploadBoxFeature: Reducer, Sendable {
             case let .internal(.uploadFile(file, url)):
                 state.isAnyFileUploading = true
                 
-                return .run(priority: .userInitiated, name: file.name) { send in
-                    if file.type == .file {
-                        guard url.startAccessingSecurityScopedResource() else {
-                            await send(.view(.fileUploadCanceled(file.id, .noAccessToSSR)))
-                            await send(.internal(.startNextUpload))
-                            return
-                        }
-                    }
+                return .run(priority: .userInitiated, name: file.name) { [isQms = state.isQms] send in
+                    // The document picker imports files as copies into the app
+                    // sandbox (asCopy: true): such URLs don't need — and don't
+                    // allow — security-scoped access, and startAccessing returns
+                    // false for them. Try to take a scoped lock for original
+                    // file-provider URLs, but a failed attempt is not an error
+                    // by itself; only an unreadable file is.
+                    let hasScopedAccess = file.type == .file
+                        && url.startAccessingSecurityScopedResource()
                     
                     let data = try? Data(contentsOf: url)
                     
-                    if file.type == .file {
+                    if hasScopedAccess {
                         url.stopAccessingSecurityScopedResource()
                     }
                     
                     guard let data else {
-                        await send(.view(.fileUploadCanceled(file.id, .emptyFileData)))
+                        await send(.view(.fileUploadCanceled(
+                            file.id,
+                            hasScopedAccess ? .emptyFileData : .noAccessToSSR
+                        )))
                         await send(.internal(.startNextUpload))
                         return
                     }
                     
-                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: false)
+                    let request = UploadRequest(fileName: file.name, fileData: data, isQms: isQms)
                     
                     await send(.delegate(.someFileUploading))
                     

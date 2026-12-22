@@ -34,7 +34,7 @@ public struct UploadBoxView: View {
             VStack(spacing: 6) {
                 WithPerceptionTracking {
                     switch store.type {
-                    case .bbPanel:
+                    case .bbPanel, .qms:
                         FilesGrid()
                     case .form:
                         if store.files.isEmpty {
@@ -52,23 +52,17 @@ public struct UploadBoxView: View {
                     action: \.destination.confirmationDialog
                 )
             )
-            .fileImporter(
-                isPresented: Binding($store.destination.fileImporter),
-                allowedContentTypes: [.item],
-                allowsMultipleSelection: true,
-                onCompletion: { result in
-                    switch result {
-                    case let .success(urls):
-                        send(.fileImporterURLsRecieved(urls))
-                    case let .failure(error):
-                        if let error = error as? CocoaError, error.code == .userCancelled {
-                            // canceled by user
-                        } else {
-                            send(.fileImporterURLsRecievingFailure)
-                        }
-                    }
+            // UIKit-backed document picker: SwiftUI's .fileImporter has known
+            // bugs where "Open" does nothing and the completion never fires.
+            .background {
+                if case .fileImporter? = store.destination {
+                    DocumentPickerRepresentable(
+                        onPicked: { send(.fileImporterURLsRecieved($0)) },
+                        onCancel: { send(.fileImporterDismissed) }
+                    )
+                    .frame(width: 1, height: 1)
                 }
-            )
+            }
             .photosPicker(
                 isPresented: Binding($store.destination.photosPicker),
                 selection: $pickerItems,
@@ -120,6 +114,12 @@ public struct UploadBoxView: View {
     
     // MARK: - Files Grid
     
+    private var hintText: LocalizedStringKey {
+        store.type == .qms
+            ? "Files will be attached to the message"
+            : "The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post."
+    }
+    
     private func FilesGrid() -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack {
@@ -147,7 +147,7 @@ public struct UploadBoxView: View {
                             .font(.body)
                             .foregroundStyle(Color(.Labels.teritary))
                         
-                        Text("The selected file will be inserted into the text as code wherever your cursor is located. Or it will also be automatically added to the end of the post.", bundle: .module)
+                        Text(hintText, bundle: .module)
                             .font(.footnote)
                             .foregroundStyle(Color(.Labels.teritary))
                     }

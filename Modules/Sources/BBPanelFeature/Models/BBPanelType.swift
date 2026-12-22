@@ -18,7 +18,13 @@ extension BBPanelType {
     var kit: [BBPanelTag] {
         switch self {
         case .qms:
-            return [.b, .i, .u, .s, .quote, .code]
+            // Full forum kit: every code here is supported by BBRenderer,
+            // QMS gets the same formatting options as a regular post
+            // (minus curator/moderation tags, added separately for posts).
+            return [
+                .b, .i, .u, .s, .size, .color, .url, .listBullet, .listNumber, .quote,
+                .spoiler, .spoilerWithTitle, .code, .left, .center, .right, .sub, .sup, .offtop, .hide
+            ]
         case .post:
             return [
                 .b, .i, .u, .s, .size, .color, .url, .listBullet, .listNumber, .quote,

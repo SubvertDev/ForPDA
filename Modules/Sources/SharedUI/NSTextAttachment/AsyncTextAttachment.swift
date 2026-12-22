@@ -232,9 +232,16 @@ public class AsyncTextAttachment: NSTextAttachment, @unchecked Sendable {
         if screenWidth == nil {
             screenWidth = 393 // Average
         }
-        
-        if originalImageSize.width > screenWidth! {
-            let ratioWH = originalImageSize.width / (screenWidth! - 32) // TODO: 32 для боковых паддингов, в спойлерах нужно еще больше
+
+        // Scale to the real available width: the text container width (chat
+        // bubbles are much narrower than the screen) capped by the historical
+        // screen-width limit, so forum posts keep their current look.
+        let screenCap = screenWidth! - 32 // TODO: 32 для боковых паддингов, в спойлерах нужно еще больше
+        let containerWidth = (textContainer?.size.width).flatMap { $0 > 1 ? $0 : nil } ?? screenCap
+        let maxWidth = min(containerWidth, screenCap)
+
+        if originalImageSize.width > maxWidth {
+            let ratioWH = originalImageSize.width / maxWidth
             let width = originalImageSize.width / ratioWH
             let height = originalImageSize.height / ratioWH
             // print("Setting: \(width) \(height)")

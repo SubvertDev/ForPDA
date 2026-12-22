@@ -362,9 +362,8 @@ extension UIColor {
 }
 
 enum ForumColors: String, CaseIterable {
-    // Breaks color on light/dark mode change
-//    case black
-//    case white
+    case black
+    case white
     case skyblue
     case royalblue
     case blue
@@ -495,9 +494,8 @@ enum ForumColors: String, CaseIterable {
     
     public var hexColor: (String, String) {
         switch self {
-            // Breaks color on light/dark mode change
-//        case .black:        return ("000000", "909090")
-//        case .white:        return ("FFFFFF", "FFFFFF")
+        case .black:        return ("000000", "909090")
+        case .white:        return ("FFFFFF", "FFFFFF")
         case .skyblue:      return ("87CEEB", "87CEEB")
         case .royalblue:    return ("4169E1", "4169E1")
         case .blue:         return ("0000FF", "0000FF")
